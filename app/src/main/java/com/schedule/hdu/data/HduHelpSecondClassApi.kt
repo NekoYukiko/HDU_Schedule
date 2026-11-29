@@ -84,6 +84,11 @@ object HduHelpSecondClassApi {
                 setRequestProperty("Authorization", "Bearer $token")
                 setRequestProperty("Accept", "application/json")
                 setRequestProperty("User-Agent", "HDUS/1.2")
+                if (method == "POST") {
+                    doOutput = true
+                    setFixedLengthStreamingMode(0)
+                    setRequestProperty("Content-Type", "application/json")
+                }
             }
             val http = connection.responseCode
             val stream = if (http in 200..299) connection.inputStream else connection.errorStream
@@ -95,7 +100,8 @@ object HduHelpSecondClassApi {
                 http !in 200..299 || json.optInt("code", -1) != 0 ->
                     throw HduHelpApiException(
                         "二课接口失败：HTTP $http" +
-                            if (json.optInt("code", 0) != 0) " / code ${json.optInt("code")}" else ""
+                            " / code ${json.optInt("code", -1)}" +
+                            " / ${json.optString("msg").ifBlank { "无返回说明" }}"
                     )
             }
             json

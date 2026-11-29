@@ -281,6 +281,7 @@ fun TimetableScreen() {
     var selectedSecondClassGroup by remember { mutableStateOf<List<SecondClassActivity>?>(null) }
     var secondClassApplying by remember { mutableStateOf(false) }
     var secondClassDetailLoading by remember { mutableStateOf(false) }
+    var secondClassApplyError by remember { mutableStateOf<String?>(null) }
     var showTextImport by remember { mutableStateOf(false) }
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
     var showPeriodEditor by remember { mutableStateOf(false) }
@@ -811,6 +812,7 @@ fun TimetableScreen() {
 
     fun openSecondClassDetail(activity: SecondClassActivity) {
         selectedSecondClass = activity
+        secondClassApplyError = null
         val token = HduHelpTokenStore.load(context)
         if (token == null) {
             secondClassDetailLoading = false
@@ -1273,13 +1275,15 @@ fun TimetableScreen() {
             },
             applying = secondClassApplying,
             loading = secondClassDetailLoading,
+            error = secondClassApplyError,
             onDismiss = { selectedSecondClass = null },
             onApply = {
                 val token = HduHelpTokenStore.load(context)
                 if (token == null) {
-                    secondClassError = "请先在设置里配置杭电助手令牌"
+                    secondClassApplyError = "请先在设置里配置杭电助手令牌"
                 } else {
                     secondClassApplying = true
+                    secondClassApplyError = null
                     scope.launch {
                         runCatching {
                             HduHelpSecondClassApi.apply(token, activity.id)
@@ -1293,10 +1297,10 @@ fun TimetableScreen() {
                                 importMessage = "报名成功：${activity.title}"
                                 selectedSecondClass = null
                             } else {
-                                secondClassError = result.message
+                                secondClassApplyError = result.message
                             }
                         }.onFailure { error ->
-                            secondClassError = "报名失败：${error.message ?: "未知错误"}"
+                            secondClassApplyError = "报名失败：${error.message ?: "未知错误"}"
                         }
                         secondClassApplying = false
                     }

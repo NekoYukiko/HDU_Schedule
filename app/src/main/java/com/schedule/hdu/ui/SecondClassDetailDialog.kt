@@ -24,6 +24,7 @@ fun SecondClassDetailDialog(
     alreadyAdded: Boolean,
     applying: Boolean = false,
     loading: Boolean = false,
+    error: String? = null,
     onDismiss: () -> Unit,
     onApply: () -> Unit
 ) {
@@ -72,6 +73,10 @@ fun SecondClassDetailDialog(
                 if (alreadyAdded) {
                     Spacer(Modifier.height(8.dp))
                     Text("已加入日程", fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                }
+                if (!error.isNullOrBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(error, fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
                 }
             }
         },
