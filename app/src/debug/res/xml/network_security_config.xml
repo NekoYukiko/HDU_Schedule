@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- 仅 debug 构建允许明文：
+         1) 本机 HTTP 订阅源（adb reverse 测试用）
+         2) 学校泛雅/学习通部分入口只提供 HTTP（i.mooc.chaoxing.com、hdu 域名）
+         release 构建不放这些明文。 -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="true">chaoxing.com</domain>
+        <domain includeSubdomains="true">hdu.edu.cn</domain>
+    </domain-config>
+</network-security-config>

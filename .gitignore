@@ -1,0 +1,18 @@
+*.iml
+.gradle
+.kotlin
+/local.properties
+/.idea
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+
+# 本机日志、签名与安装包不要上传
+build-log.txt
+test-log.txt
+*.jks
+*.keystore
+*.apk
+*.aab

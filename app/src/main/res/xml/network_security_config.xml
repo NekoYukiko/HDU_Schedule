@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!--
+        学习通的学校入口（i.mooc.chaoxing.com / notice.chaoxing.com）目前只走 HTTP，
+        学校泛雅域名也会被重定向到 http，所以这几个域必须允许明文。
+        其它域仍然强制 HTTPS；debug 构建会用自己的同名文件覆盖，额外放开本机回环。
+    -->
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">chaoxing.com</domain>
+        <domain includeSubdomains="true">hdu.edu.cn</domain>
+    </domain-config>
+</network-security-config>
