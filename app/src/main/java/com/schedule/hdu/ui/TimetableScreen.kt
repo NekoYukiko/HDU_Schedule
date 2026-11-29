@@ -54,6 +54,8 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import com.schedule.hdu.R
 import com.schedule.hdu.data.HduHelpApi
+import com.schedule.hdu.data.HduHelpMapper
+import com.schedule.hdu.data.HduHelpSyncApi
 import com.schedule.hdu.data.HduHelpTokenStore
 import com.schedule.hdu.data.RefreshRateLimiter
 import com.schedule.hdu.data.TimetablePreferences
@@ -78,8 +80,6 @@ import com.schedule.hdu.data.screenshot.rules.ParsedSchedule
 import com.schedule.hdu.data.xuexitong.HomeworkParser
 import com.schedule.hdu.data.xuexitong.HomeworkSyncRecord
 import com.schedule.hdu.data.xuexitong.XuexitongAuth
-import com.schedule.hdu.data.xuexitong.XuexitongLoginActivity
-import com.schedule.hdu.data.xuexitong.XuexitongSyncActivity
 import com.schedule.hdu.model.*
 import com.schedule.hdu.reminder.HomeworkReminderScheduler
 import com.schedule.hdu.reminder.ReminderScheduler
@@ -270,6 +270,7 @@ fun TimetableScreen() {
     var hduHelpConfigured by remember { mutableStateOf(HduHelpTokenStore.hasToken(context)) }
     var hduHelpTesting by remember { mutableStateOf(false) }
     var hduHelpTestMessage by remember { mutableStateOf<String?>(null) }
+    var hduHelpSchedulePreview by remember { mutableStateOf<List<com.schedule.hdu.data.HduHelpCourseDraft>?>(null) }
     val settingsScope = rememberCoroutineScope()
     var showCampusMap by remember { mutableStateOf(false) }
     var showImportOptions by remember { mutableStateOf(false) }
@@ -309,7 +310,6 @@ fun TimetableScreen() {
     var xuexitongSyncPreview by remember { mutableStateOf<List<HomeworkTask>?>(null) }
     var xuexitongSubmitted by remember { mutableIntStateOf(0) }
     var xuexitongNotice by remember { mutableStateOf<String?>(null) }
-    var pendingXuexitongSync by remember { mutableStateOf(false) }
     var xuexitongLastSync by remember {
         mutableStateOf(
             HomeworkSyncRecord.load(context)?.let { record ->
@@ -319,42 +319,6 @@ fun TimetableScreen() {
                 "$stamp · ${record.lastText}"
             }
         )
-    }
-    val xuexitongSyncLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        xuexitongSyncing = false
-        if (result.resultCode == Activity.RESULT_OK) {
-            val body = result.data
-                ?.getStringExtra(XuexitongSyncActivity.EXTRA_TASKS_JSON)
-                .orEmpty()
-            val tasks = parseInboxTasks(body)
-            when {
-                tasks.isNotEmpty() -> xuexitongSyncPreview = tasks
-                else -> xuexitongNotice = "收件箱里没有读到可用的作业通知（开始/截止时间都缺失）。"
-            }
-        } else {
-            xuexitongNotice = result.data
-                ?.getStringExtra(XuexitongSyncActivity.EXTRA_ERROR)
-                ?.takeIf { it.isNotBlank() }
-                ?: "同步没有拿到数据，稍后再试。"
-        }
-    }
-    val xuexitongLoginLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val loggedIn = XuexitongAuth.isLoggedIn(context)
-        xuexitongLoggedIn = loggedIn
-        if (result.resultCode == Activity.RESULT_OK || loggedIn) {
-            // 登录成功后直接接着读任务，省掉用户再点一次。
-            pendingXuexitongSync = true
-        }
-    }
-    LaunchedEffect(pendingXuexitongSync) {
-        if (!pendingXuexitongSync) return@LaunchedEffect
-        pendingXuexitongSync = false
-        xuexitongSyncing = true
-        xuexitongSyncLauncher.launch(Intent(context, XuexitongSyncActivity::class.java))
     }
     var showSubscriptions by remember { mutableStateOf(false) }
     var showAddSubscription by remember { mutableStateOf(false) }
@@ -1165,29 +1129,59 @@ fun TimetableScreen() {
                                 snapshot = store.updateTodo(snapshot, edited)
                                 HomeworkReminderScheduler.rescheduleAll(context, snapshot.todos)
                             },
-                            homeworkLoggedIn = xuexitongLoggedIn,
+                            homeworkLoggedIn = hduHelpConfigured,
                             homeworkSyncing = xuexitongSyncing,
                             homeworkLastSync = xuexitongLastSync,
                             onSyncHomework = {
-                                val loggedIn = XuexitongAuth.isLoggedIn(context) ||
-                                    XuexitongAuth.recoverFromWebView(context)
-                                xuexitongLoggedIn = loggedIn
-                                if (loggedIn) {
-                                    if (!refreshLimiter.tryAcquire(RefreshRateLimiter.KEY_XUEXITONG)) {
+                                if (!hduHelpConfigured) {
+                                    showSettings = true
+                                    xuexitongNotice = "请先在设置里配置杭电助手令牌"
+                                } else {
+                                    val token = HduHelpTokenStore.load(context)
+                                    if (token == null) {
+                                        showSettings = true
+                                        xuexitongNotice = "请先在设置里配置杭电助手令牌"
+                                    } else if (!refreshLimiter.tryAcquire(RefreshRateLimiter.KEY_XUEXITONG)) {
                                         val wait = refreshLimiter.remainingSeconds(
                                             RefreshRateLimiter.KEY_XUEXITONG
                                         )
                                         xuexitongNotice = "学习通同步过于频繁，请 $wait 秒后再试"
                                     } else {
                                         xuexitongSyncing = true
-                                        xuexitongSyncLauncher.launch(
-                                            Intent(context, XuexitongSyncActivity::class.java)
-                                        )
+                                        settingsScope.launch {
+                                            runCatching {
+                                                HduHelpSyncApi.fetchHomework(token)
+                                            }.onSuccess { payload ->
+                                                val tasks = payload.items.mapNotNull { item ->
+                                                    val deadline = item.deadline
+                                                        ?: return@mapNotNull null
+                                                    HomeworkTask(
+                                                        externalId = if (item.id.isNotBlank()) {
+                                                            "hduhelp:${item.id}"
+                                                        } else {
+                                                            "hduhelp:${item.courseName}:${item.title}:${item.deadline}"
+                                                        },
+                                                        courseName = item.courseName,
+                                                        title = item.title,
+                                                        deadline = deadline,
+                                                        submitted = item.submitted
+                                                    )
+                                                }
+                                                xuexitongSubmitted = tasks.count { it.submitted }
+                                                if (tasks.isEmpty()) {
+                                                    xuexitongNotice = "学习通没有返回带截止时间的作业"
+                                                } else {
+                                                    xuexitongSyncPreview = tasks
+                                                    if (!payload.complete) {
+                                                        xuexitongNotice = "学习通列表可能不完整，请核对预览"
+                                                    }
+                                                }
+                                            }.onFailure { error ->
+                                                xuexitongNotice = "学习通读取失败：${error.message ?: "未知错误"}"
+                                            }
+                                            xuexitongSyncing = false
+                                        }
                                     }
-                                } else {
-                                    xuexitongLoginLauncher.launch(
-                                        Intent(context, XuexitongLoginActivity::class.java)
-                                    )
                                 }
                             }
                         )
@@ -1381,6 +1375,36 @@ fun TimetableScreen() {
 
     if (showImportOptions) {
         ImportOptionsDialog(
+            onImportHduHelp = {
+                showImportOptions = false
+                if (!hduHelpConfigured) {
+                    showSettings = true
+                    importMessage = "请先在设置里配置杭电助手令牌"
+                } else {
+                    val token = HduHelpTokenStore.load(context)
+                    if (token == null) {
+                        showSettings = true
+                        importMessage = "请先在设置里配置杭电助手令牌"
+                    } else {
+                        importMessage = "正在读取杭电助手课表…"
+                        settingsScope.launch {
+                            runCatching {
+                                val payload = HduHelpSyncApi.fetchSchedule(token)
+                                HduHelpMapper.map(payload)
+                            }.onSuccess { drafts ->
+                                if (drafts.isEmpty()) {
+                                    importMessage = "杭电助手返回的课表为空"
+                                } else {
+                                    hduHelpSchedulePreview = drafts
+                                    importMessage = null
+                                }
+                            }.onFailure { error ->
+                                importMessage = "课表读取失败：${error.message ?: "未知错误"}"
+                            }
+                        }
+                    }
+                }
+            },
             onImportFile = {
                 showImportOptions = false
                 icsPicker.launch(
@@ -1405,6 +1429,51 @@ fun TimetableScreen() {
                 showSubscriptions = true
             },
             onDismiss = { showImportOptions = false }
+        )
+    }
+
+    hduHelpSchedulePreview?.let { drafts ->
+        AlertDialog(
+            onDismissRequest = { hduHelpSchedulePreview = null },
+            title = { Text("杭电助手课表") },
+            text = {
+                Column {
+                    Text("读取到 ${drafts.size} 门课程。")
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "确认后会替换当前学期里旧的杭电助手课程；" +
+                            "手动添加、ICS 和二课课程会保留。",
+                        fontSize = 11.sp,
+                        color = TextSecondary
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        drafts.take(8).joinToString("、") { it.name } +
+                            if (drafts.size > 8) " 等" else "",
+                        fontSize = 11.sp,
+                        color = TextPrimary
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val updated = store.replaceHduHelpCourses(
+                        snapshot,
+                        snapshot.term.id,
+                        drafts
+                    )
+                    snapshot = updated
+                    hduHelpSchedulePreview = null
+                    importMessage = "已导入杭电助手课表：${drafts.size} 门"
+                }) {
+                    Text("导入")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { hduHelpSchedulePreview = null }) {
+                    Text("取消")
+                }
+            }
         )
     }
 
@@ -1683,7 +1752,6 @@ fun TimetableScreen() {
                     xuexitongSyncPreview = null
                     xuexitongSubmitted = 0
                     xuexitongNotice = null
-                    pendingXuexitongSync = false
                     secondClassActivities = emptyList()
                     secondClassError = null
                     secondClassLoading = false

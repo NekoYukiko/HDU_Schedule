@@ -121,6 +121,47 @@ class TimetableStore(context: Context, private val preferences: TimetablePrefere
         return updated
     }
 
+    /**
+     * 用杭电助手课表替换当前学期的旧杭电助手课程，保留手动/ICS/二课课程。
+     */
+    fun replaceHduHelpCourses(
+        current: Snapshot,
+        termId: Long,
+        drafts: List<HduHelpCourseDraft>
+    ): Snapshot {
+        var nextCourseId = nextCourseId(current.courses)
+        var nextSessionId = nextSessionId(current.courses)
+        val kept = current.courses.filterNot {
+            it.course.termId == termId &&
+                it.course.icsUid?.startsWith("hduhelp:") == true
+        }
+        val imported = drafts.map { draft ->
+            val courseId = nextCourseId++
+            val course = com.schedule.hdu.model.Course(
+                id = courseId,
+                termId = termId,
+                name = draft.name,
+                teacher = draft.teacher,
+                location = draft.location,
+                color = draft.color,
+                isSample = false,
+                icsUid = "hduhelp:${draft.key}",
+                note = "杭电助手课表同步",
+                reminderEnabled = false
+            )
+            val sessions = draft.sessions.map { session ->
+                session.copy(
+                    id = nextSessionId++,
+                    courseId = courseId
+                )
+            }
+            CourseWithSessions(course, sessions)
+        }
+        val updated = current.copy(courses = kept + imported)
+        save(updated)
+        return updated
+    }
+
     fun addTodo(current: Snapshot, title: String, date: LocalDate, time: LocalTime, importance: TodoImportance): Snapshot {
         val nextId = (current.todos.maxOfOrNull { it.id } ?: 0L) + 1L
         val todo = TodoItem(

@@ -20,6 +20,7 @@ import androidx.compose.ui.window.DialogProperties
 
 @Composable
 fun ImportOptionsDialog(
+    onImportHduHelp: () -> Unit,
     onImportFile: () -> Unit,
     onImportScreenshot: () -> Unit,
     onImportText: () -> Unit,
@@ -50,6 +51,12 @@ fun ImportOptionsDialog(
                 )
                 Spacer(Modifier.height(10.dp))
 
+                ImportOption(
+                    title = "从杭电助手导入课表",
+                    detail = "使用已配置的 PAT 读取本人课表，先预览再替换旧同步课程",
+                    onClick = onImportHduHelp
+                )
+                Spacer(Modifier.height(8.dp))
                 ImportOption(
                     title = "导入 .ics 文件",
                     detail = "从本机选择 .ics 文件，先预览，确认后写入",

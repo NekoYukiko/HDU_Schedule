@@ -316,7 +316,7 @@ fun TodoScreen(
                             text = when {
                                 showSyncProgress -> "同步中…"
                                 homeworkLoggedIn -> "同步学习通"
-                                else -> "登录学习通"
+                                else -> "配置令牌"
                             },
                             fontSize = 11.sp
                         )
