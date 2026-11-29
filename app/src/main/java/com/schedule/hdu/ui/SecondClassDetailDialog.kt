@@ -22,8 +22,9 @@ import java.time.format.DateTimeFormatter
 fun SecondClassDetailDialog(
     activity: SecondClassActivity,
     alreadyAdded: Boolean,
+    applying: Boolean = false,
     onDismiss: () -> Unit,
-    onAdd: () -> Unit
+    onApply: () -> Unit
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -71,10 +72,18 @@ fun SecondClassDetailDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = !alreadyAdded,
-                onClick = onAdd
+                enabled = !alreadyAdded && !activity.joined && !applying &&
+                    activity.status == "8",
+                onClick = onApply
             ) {
-                Text(if (alreadyAdded) "已添加" else "添加")
+                Text(
+                    when {
+                        activity.joined || alreadyAdded -> "已报名"
+                        applying -> "报名中…"
+                        activity.status == "8" -> "报名"
+                        else -> "不可报名"
+                    }
+                )
             }
         },
         dismissButton = {

@@ -55,6 +55,7 @@ import androidx.core.content.ContextCompat
 import com.schedule.hdu.R
 import com.schedule.hdu.data.HduHelpApi
 import com.schedule.hdu.data.HduHelpMapper
+import com.schedule.hdu.data.HduHelpSecondClassApi
 import com.schedule.hdu.data.HduHelpSyncApi
 import com.schedule.hdu.data.HduHelpTokenStore
 import com.schedule.hdu.data.RefreshRateLimiter
@@ -66,12 +67,9 @@ import com.schedule.hdu.data.ics.IcsFetcher
 import com.schedule.hdu.data.ics.IcsParseResult
 import com.schedule.hdu.data.ics.IcsParser
 import com.schedule.hdu.data.image.ImageCompressor
-import com.schedule.hdu.data.secondclass.ErkeAuth
-import com.schedule.hdu.data.secondclass.ErkeLoginActivity
-import com.schedule.hdu.data.secondclass.HduSecondClassSource
+import com.schedule.hdu.data.secondclass.HduHelpSecondClassSource
 import com.schedule.hdu.ui.widget.TodayTimetableWidgetProvider
 import com.schedule.hdu.data.secondclass.SecondClassActivity
-import com.schedule.hdu.data.secondclass.SecondClassCache
 import com.schedule.hdu.data.secondclass.SecondClassQueryResult
 import com.schedule.hdu.data.secondclass.SecondClassSlot
 import com.schedule.hdu.data.screenshot.ActivityParseOutcome
@@ -281,6 +279,7 @@ fun TimetableScreen() {
     var secondClassError by remember { mutableStateOf<String?>(null) }
     var selectedSecondClass by remember { mutableStateOf<SecondClassActivity?>(null) }
     var selectedSecondClassGroup by remember { mutableStateOf<List<SecondClassActivity>?>(null) }
+    var secondClassApplying by remember { mutableStateOf(false) }
     var showTextImport by remember { mutableStateOf(false) }
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
     var showPeriodEditor by remember { mutableStateOf(false) }
@@ -295,15 +294,6 @@ fun TimetableScreen() {
     var icsLoading by remember { mutableStateOf(false) }
     var icsError by remember { mutableStateOf<String?>(null) }
     var importMessage by remember { mutableStateOf<String?>(null) }
-    var erkeLoginVersion by remember { mutableIntStateOf(0) }
-    val erkeLoginLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            erkeLoginVersion++
-            importMessage = "二课登录成功，可以重新选择空闲时间。"
-        }
-    }
     var pendingSubscription by remember { mutableStateOf<PendingSubscription?>(null) }
     var xuexitongLoggedIn by remember { mutableStateOf(XuexitongAuth.isLoggedIn(context)) }
     var xuexitongSyncing by remember { mutableStateOf(false) }
@@ -642,9 +632,9 @@ fun TimetableScreen() {
             var working = snapshot
             try {
                 // 二课：拉取已参加活动，补充新活动、移除已消失的自动二课。
-                if (ErkeAuth.isLoggedIn(context)) {
+                if (hduHelpConfigured) {
                     when (val joined = withContext(Dispatchers.IO) {
-                        HduSecondClassSource(context).fetchJoinedActivities()
+                        HduHelpSecondClassSource(context).fetchJoinedActivities()
                     }) {
                         is SecondClassQueryResult.Success -> {
                             val joinedIds = joined.activities.map { it.id }.toSet()
@@ -788,10 +778,10 @@ fun TimetableScreen() {
     }
 
     fun loadSecondClass(force: Boolean) {
-        if (!ErkeAuth.isLoggedIn(context)) {
+        if (!hduHelpConfigured || HduHelpTokenStore.load(context) == null) {
             secondClassActivities = emptyList()
             secondClassLoading = false
-            secondClassError = "请先登录二课账号"
+            secondClassError = "请先在设置里配置杭电助手令牌"
             return
         }
         if (force && !refreshLimiter.tryAcquire(RefreshRateLimiter.KEY_TIMETABLE)) {
@@ -799,24 +789,14 @@ fun TimetableScreen() {
             subscriptionNotice = "课表刷新过于频繁，请 $wait 秒后再试"
             return
         }
-        val cached = SecondClassCache.load(context)
-        if (!force && cached != null && cached.isFresh()) {
-            secondClassActivities = cached.activities
-            secondClassLoading = false
-            secondClassError = null
-            return
-        }
-        // 手动刷新/过期重取：先删除旧缓存，再拉取并保存新列表。
-        SecondClassCache.clear(context)
         secondClassLoading = true
         secondClassError = null
         scope.launch {
             when (val result = withContext(Dispatchers.IO) {
-                HduSecondClassSource(context).fetchAvailableActivities()
+                HduHelpSecondClassSource(context).fetchAvailableActivities()
             }) {
                 is SecondClassQueryResult.Success -> {
                     secondClassActivities = result.activities
-                    SecondClassCache.save(context, result.activities)
                     secondClassError = null
                 }
                 is SecondClassQueryResult.Unavailable -> {
@@ -825,12 +805,6 @@ fun TimetableScreen() {
                 }
             }
             secondClassLoading = false
-        }
-    }
-
-    LaunchedEffect(erkeLoginVersion) {
-        if (showSecondClass && erkeLoginVersion > 0) {
-            loadSecondClass(force = false)
         }
     }
 
@@ -1015,13 +989,9 @@ fun TimetableScreen() {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        if (!ErkeAuth.isLoggedIn(context)) {
-                            TextButton(onClick = {
-                                erkeLoginLauncher.launch(
-                                    Intent(context, ErkeLoginActivity::class.java)
-                                )
-                            }) {
-                                Text("登录", fontSize = 11.sp)
+                        if (!hduHelpConfigured) {
+                            TextButton(onClick = { showSettings = true }) {
+                                Text("配置令牌", fontSize = 11.sp)
                             }
                         } else {
                             TextButton(onClick = { loadSecondClass(force = true) }) {
@@ -1277,16 +1247,35 @@ fun TimetableScreen() {
             alreadyAdded = snapshot.courses.any {
                 it.course.secondClassId == activity.id
             },
+            applying = secondClassApplying,
             onDismiss = { selectedSecondClass = null },
-            onAdd = {
-                val draft = buildSecondClassCourse(activity, term, periods)
-                if (draft == null) {
-                    importMessage = "这个二课没有可用时间，或日期不在当前学期范围内"
+            onApply = {
+                val token = HduHelpTokenStore.load(context)
+                if (token == null) {
+                    secondClassError = "请先在设置里配置杭电助手令牌"
                 } else {
-                    snapshot = store.addCourse(snapshot, draft.first, draft.second)
-                    importMessage = "已加入日程：${activity.title}"
+                    secondClassApplying = true
+                    scope.launch {
+                        runCatching {
+                            HduHelpSecondClassApi.apply(token, activity.id)
+                        }.onSuccess { result ->
+                            if (result.ok) {
+                                val joinedActivity = activity.copy(joined = true)
+                                val draft = buildSecondClassCourse(joinedActivity, term, periods)
+                                if (draft != null) {
+                                    snapshot = store.addCourse(snapshot, draft.first, draft.second)
+                                }
+                                importMessage = "报名成功：${activity.title}"
+                                selectedSecondClass = null
+                            } else {
+                                secondClassError = result.message
+                            }
+                        }.onFailure { error ->
+                            secondClassError = "报名失败：${error.message ?: "未知错误"}"
+                        }
+                        secondClassApplying = false
+                    }
                 }
-                selectedSecondClass = null
             }
         )
     }
