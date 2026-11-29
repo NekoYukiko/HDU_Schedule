@@ -280,6 +280,7 @@ fun TimetableScreen() {
     var selectedSecondClass by remember { mutableStateOf<SecondClassActivity?>(null) }
     var selectedSecondClassGroup by remember { mutableStateOf<List<SecondClassActivity>?>(null) }
     var secondClassApplying by remember { mutableStateOf(false) }
+    var secondClassDetailLoading by remember { mutableStateOf(false) }
     var showTextImport by remember { mutableStateOf(false) }
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
     var showPeriodEditor by remember { mutableStateOf(false) }
@@ -808,6 +809,29 @@ fun TimetableScreen() {
         }
     }
 
+    fun openSecondClassDetail(activity: SecondClassActivity) {
+        selectedSecondClass = activity
+        val token = HduHelpTokenStore.load(context)
+        if (token == null) {
+            secondClassDetailLoading = false
+            secondClassError = "请先在设置里配置杭电助手令牌"
+            return
+        }
+        secondClassDetailLoading = true
+        scope.launch {
+            runCatching {
+                HduHelpSecondClassApi.getDetail(token, activity.id)
+            }.onSuccess { detail ->
+                if (selectedSecondClass?.id == activity.id) {
+                    selectedSecondClass = detail
+                }
+            }.onFailure { error ->
+                secondClassError = "活动详情读取失败：${error.message ?: "未知错误"}"
+            }
+            secondClassDetailLoading = false
+        }
+    }
+
     fun isSubscriptionDue(subscription: IcsSubscription): Boolean {
         if (subscription.lastCheckedAt <= 0L) return true
         val last = Instant.ofEpochMilli(subscription.lastCheckedAt)
@@ -1041,7 +1065,7 @@ fun TimetableScreen() {
                             secondClassActivities = visibleSecondClass,
                             onSecondClassClick = { group ->
                                 if (group.size == 1) {
-                                    selectedSecondClass = group.first()
+                                    openSecondClassDetail(group.first())
                                 } else {
                                     selectedSecondClassGroup = group
                                 }
@@ -1235,7 +1259,7 @@ fun TimetableScreen() {
             activities = group,
             onSelect = { activity ->
                 selectedSecondClassGroup = null
-                selectedSecondClass = activity
+                openSecondClassDetail(activity)
             },
             onDismiss = { selectedSecondClassGroup = null }
         )
@@ -1248,6 +1272,7 @@ fun TimetableScreen() {
                 it.course.secondClassId == activity.id
             },
             applying = secondClassApplying,
+            loading = secondClassDetailLoading,
             onDismiss = { selectedSecondClass = null },
             onApply = {
                 val token = HduHelpTokenStore.load(context)

@@ -31,6 +31,14 @@ object HduHelpSecondClassApi {
         parseList(json).map { it.copy(joined = true) }
     }
 
+    suspend fun getDetail(token: String, activityId: String): SecondClassActivity =
+        withContext(Dispatchers.IO) {
+            val json = request("$BASE$PATH/$activityId", token)
+            val activity = json.optJSONObject("data")?.optJSONObject("activity")
+                ?: throw HduHelpApiException("活动详情为空")
+            parseActivity(activity)
+        }
+
     private fun parseList(json: JSONObject): List<SecondClassActivity> {
         val data = json.optJSONObject("data") ?: return emptyList()
         val items = data.optJSONArray("items") ?: JSONArray()
@@ -104,8 +112,8 @@ object HduHelpSecondClassApi {
         val start = parseTime(item.optString("activityStartTime"))
         val end = parseTime(item.optString("activityEndTime"))
         val host = item.optString("hostName").trim()
-        val rawDescription = item.optString("activityContent")
-            .ifBlank { item.optString("description") }
+        val rawDescription = item.optString("description")
+            .ifBlank { item.optString("activityContent") }
             .trim()
         val description = rawDescription.takeIf {
             it.length >= 4 && !it.matches(Regex("""\d+"""))

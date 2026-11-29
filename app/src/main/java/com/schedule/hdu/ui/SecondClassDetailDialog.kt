@@ -23,6 +23,7 @@ fun SecondClassDetailDialog(
     activity: SecondClassActivity,
     alreadyAdded: Boolean,
     applying: Boolean = false,
+    loading: Boolean = false,
     onDismiss: () -> Unit,
     onApply: () -> Unit
 ) {
@@ -31,6 +32,10 @@ fun SecondClassDetailDialog(
         title = { Text(activity.title, fontSize = 17.sp) },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                if (loading) {
+                    Text("正在读取活动详情…", fontSize = 11.sp)
+                    Spacer(Modifier.height(6.dp))
+                }
                 val start = activity.start
                 val end = activity.end
                 if (start != null && end != null) {
@@ -72,7 +77,7 @@ fun SecondClassDetailDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = !alreadyAdded && !activity.joined && !applying &&
+                enabled = !alreadyAdded && !activity.joined && !applying && !loading &&
                     activity.status == "8",
                 onClick = onApply
             ) {
@@ -80,6 +85,7 @@ fun SecondClassDetailDialog(
                     when {
                         activity.joined || alreadyAdded -> "已报名"
                         applying -> "报名中…"
+                        loading -> "读取详情…"
                         activity.status == "8" -> "报名"
                         else -> "不可报名"
                     }
