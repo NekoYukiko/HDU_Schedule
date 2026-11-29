@@ -67,6 +67,7 @@ fun TodoScreen(
     today: LocalDate,
     onAddTodos: (List<TodoDraft>) -> Unit,
     onToggle: (TodoItem) -> Unit,
+    onUpdateTodo: (TodoItem) -> Unit = {},
     homeworkLoggedIn: Boolean = false,
     homeworkSyncing: Boolean = false,
     homeworkLastSync: String? = null,
@@ -78,6 +79,7 @@ fun TodoScreen(
     var selectedImportance by remember { mutableStateOf<TodoImportance?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
     var detailTodo by remember { mutableStateOf<TodoItem?>(null) }
+    var editTodo by remember { mutableStateOf<TodoItem?>(null) }
     val syncActive by XuexitongSyncProgress.active.collectAsState()
     val syncCurrent by XuexitongSyncProgress.current.collectAsState()
     val syncTotal by XuexitongSyncProgress.total.collectAsState()
@@ -133,6 +135,21 @@ fun TodoScreen(
             onToggle = {
                 onToggle(todo)
                 detailTodo = null
+            },
+            onEdit = {
+                detailTodo = null
+                editTodo = todo
+            }
+        )
+    }
+
+    editTodo?.let { todo ->
+        TodoEditDialog(
+            todo = todo,
+            onDismiss = { editTodo = null },
+            onSave = { edited ->
+                onUpdateTodo(edited)
+                editTodo = null
             }
         )
     }
@@ -1129,10 +1146,132 @@ private fun SyncProgressLine(
 }
 
 @Composable
+private fun TodoEditDialog(
+    todo: TodoItem,
+    onDismiss: () -> Unit,
+    onSave: (TodoItem) -> Unit
+) {
+    val context = LocalContext.current
+    var title by remember(todo.id) { mutableStateOf(todo.title) }
+    var date by remember(todo.id) { mutableStateOf(todo.date) }
+    var timeText by remember(todo.id) {
+        mutableStateOf(todo.time.format(DateTimeFormatter.ofPattern("HH:mm")))
+    }
+    var importance by remember(todo.id) { mutableStateOf(todo.importance) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    fun pickDate() {
+        DatePickerDialog(
+            context,
+            { _, year, month, day ->
+                date = LocalDate.of(year, month + 1, day)
+                error = null
+            },
+            date.year,
+            date.monthValue - 1,
+            date.dayOfMonth
+        ).show()
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("编辑待办") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 500.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it; error = null },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("待办内容") }
+                )
+                Spacer(Modifier.height(8.dp))
+                DateField(
+                    label = "日期",
+                    date = date,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { pickDate() }
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = timeText,
+                    onValueChange = { timeText = it; error = null },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("时间（HH:mm）") }
+                )
+                Spacer(Modifier.height(8.dp))
+                Text("重要程度", fontSize = 11.sp, color = TodoMuted)
+                Spacer(Modifier.height(4.dp))
+                listOf(
+                    listOf(TodoImportance.RED, TodoImportance.YELLOW),
+                    listOf(TodoImportance.PURPLE, TodoImportance.GREEN)
+                ).forEachIndexed { index, rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        rowItems.forEach { item ->
+                            FilterChip(
+                                selected = importance == item,
+                                onClick = { importance = item },
+                                modifier = Modifier.weight(1f),
+                                label = {
+                                    Text(
+                                        quadrantLabel(item),
+                                        fontSize = 9.sp,
+                                        maxLines = 1
+                                    )
+                                }
+                            )
+                        }
+                    }
+                    if (index == 0) Spacer(Modifier.height(4.dp))
+                }
+                error?.let {
+                    Spacer(Modifier.height(6.dp))
+                    Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                val clean = title.trim()
+                val parsed = runCatching {
+                    LocalTime.parse(timeText.trim(), DateTimeFormatter.ofPattern("H:mm"))
+                }.getOrNull()
+                when {
+                    clean.isEmpty() -> error = "请填写待办内容"
+                    parsed == null -> error = "时间格式应为 HH:mm"
+                    else -> onSave(
+                        todo.copy(
+                            title = clean,
+                            date = date,
+                            time = parsed,
+                            importance = importance
+                        )
+                    )
+                }
+            }) {
+                Text("保存")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        }
+    )
+}
+
+@Composable
 private fun TodoDetailDialog(
     todo: TodoItem,
     onDismiss: () -> Unit,
-    onToggle: () -> Unit
+    onToggle: () -> Unit,
+    onEdit: () -> Unit
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1171,8 +1310,13 @@ private fun TodoDetailDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onToggle) {
-                Text(if (todo.completed) "恢复待办" else "标记完成")
+            Row {
+                TextButton(onClick = onEdit) {
+                    Text("编辑")
+                }
+                TextButton(onClick = onToggle) {
+                    Text(if (todo.completed) "恢复待办" else "标记完成")
+                }
             }
         },
         dismissButton = {

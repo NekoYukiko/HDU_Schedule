@@ -50,6 +50,11 @@ class TimetablePreferences(context: Context) {
         prefs.edit().putString(KEY_CAMPUS, campus.name).apply()
     }
 
+    /** 清除校区和作息设置，下次读取回到默认值：下沙 + 默认 13 节。 */
+    fun clear() {
+        prefs.edit().clear().apply()
+    }
+
     private companion object {
         const val KEY_PERIODS = "periods"
         const val KEY_CAMPUS = "campus"

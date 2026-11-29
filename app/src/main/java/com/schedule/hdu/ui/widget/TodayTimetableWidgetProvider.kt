@@ -158,20 +158,60 @@ class TodayTimetableWidgetProvider : AppWidgetProvider() {
                 R.id.widget_morning_title,
                 "上午",
                 morning,
-                listOf(R.id.widget_morning_item_1, R.id.widget_morning_item_2),
-                listOf(R.id.widget_morning_time_1, R.id.widget_morning_time_2),
-                listOf(R.id.widget_morning_name_1, R.id.widget_morning_name_2),
-                listOf(R.id.widget_morning_location_1, R.id.widget_morning_location_2),
+                listOf(
+                    R.id.widget_morning_item_1,
+                    R.id.widget_morning_item_2,
+                    R.id.widget_morning_item_3,
+                    R.id.widget_morning_item_4
+                ),
+                listOf(
+                    R.id.widget_morning_time_1,
+                    R.id.widget_morning_time_2,
+                    R.id.widget_morning_time_3,
+                    R.id.widget_morning_time_4
+                ),
+                listOf(
+                    R.id.widget_morning_name_1,
+                    R.id.widget_morning_name_2,
+                    R.id.widget_morning_name_3,
+                    R.id.widget_morning_name_4
+                ),
+                listOf(
+                    R.id.widget_morning_location_1,
+                    R.id.widget_morning_location_2,
+                    R.id.widget_morning_location_3,
+                    R.id.widget_morning_location_4
+                ),
                 R.id.widget_morning_empty
             )
             bindColumn(
                 R.id.widget_afternoon_title,
                 "下午",
                 afternoon,
-                listOf(R.id.widget_afternoon_item_1, R.id.widget_afternoon_item_2),
-                listOf(R.id.widget_afternoon_time_1, R.id.widget_afternoon_time_2),
-                listOf(R.id.widget_afternoon_name_1, R.id.widget_afternoon_name_2),
-                listOf(R.id.widget_afternoon_location_1, R.id.widget_afternoon_location_2),
+                listOf(
+                    R.id.widget_afternoon_item_1,
+                    R.id.widget_afternoon_item_2,
+                    R.id.widget_afternoon_item_3,
+                    R.id.widget_afternoon_item_4
+                ),
+                listOf(
+                    R.id.widget_afternoon_time_1,
+                    R.id.widget_afternoon_time_2,
+                    R.id.widget_afternoon_time_3,
+                    R.id.widget_afternoon_time_4
+                ),
+                listOf(
+                    R.id.widget_afternoon_name_1,
+                    R.id.widget_afternoon_name_2,
+                    R.id.widget_afternoon_name_3,
+                    R.id.widget_afternoon_name_4
+                ),
+                listOf(
+                    R.id.widget_afternoon_location_1,
+                    R.id.widget_afternoon_location_2,
+                    R.id.widget_afternoon_location_3,
+                    R.id.widget_afternoon_location_4
+                ),
                 R.id.widget_afternoon_empty
             )
 

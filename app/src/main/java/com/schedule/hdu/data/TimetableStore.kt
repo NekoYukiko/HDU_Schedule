@@ -47,8 +47,7 @@ class TimetableStore(context: Context, private val preferences: TimetablePrefere
     }
 
     fun loadOrSeed(): Snapshot {
-        read()?.let { snapshot ->
-            val cleanedCourses = snapshot.courses
+        read()?.let { snapshot ->            val cleanedCourses = snapshot.courses
                 .filterNot { it.course.isSample }
                 .map { item ->
                     val cleanNote = IcsTextSanitizer.stripCreatorFooter(item.course.note)
@@ -65,6 +64,13 @@ class TimetableStore(context: Context, private val preferences: TimetablePrefere
             }
             return snapshot
         }
+        return seed()
+    }
+
+    /** 删除本地课表/待办 JSON，并重新生成一个空学期。 */
+    fun clearAll(): Snapshot {
+        file.delete()
+        File(file.parentFile, "${file.name}.tmp").delete()
         return seed()
     }
 
@@ -179,6 +185,26 @@ class TimetableStore(context: Context, private val preferences: TimetablePrefere
                     todo.copy(
                         completed = !todo.completed,
                         completedAt = if (todo.completed) 0L else System.currentTimeMillis()
+                    )
+                } else {
+                    todo
+                }
+            }
+        )
+        save(updated)
+        return updated
+    }
+
+    fun updateTodo(current: Snapshot, edited: TodoItem): Snapshot {
+        val updated = current.copy(
+            todos = current.todos.map { todo ->
+                if (todo.id == edited.id) {
+                    edited.copy(
+                        source = todo.source,
+                        externalId = todo.externalId,
+                        submittedRemotely = todo.submittedRemotely,
+                        completedAt = todo.completedAt,
+                        createdAt = todo.createdAt
                     )
                 } else {
                     todo

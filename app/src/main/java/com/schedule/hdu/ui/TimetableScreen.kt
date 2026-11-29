@@ -56,6 +56,7 @@ import com.schedule.hdu.R
 import com.schedule.hdu.data.RefreshRateLimiter
 import com.schedule.hdu.data.TimetablePreferences
 import com.schedule.hdu.data.TimetableStore
+import com.schedule.hdu.data.UserDataCleaner
 import com.schedule.hdu.data.ics.IcsFetchResult
 import com.schedule.hdu.data.ics.IcsFetcher
 import com.schedule.hdu.data.ics.IcsParseResult
@@ -1153,6 +1154,10 @@ fun TimetableScreen() {
                                 snapshot = store.toggleTodo(snapshot, todo.id)
                                 HomeworkReminderScheduler.rescheduleAll(context, snapshot.todos)
                             },
+                            onUpdateTodo = { edited ->
+                                snapshot = store.updateTodo(snapshot, edited)
+                                HomeworkReminderScheduler.rescheduleAll(context, snapshot.todos)
+                            },
                             homeworkLoggedIn = xuexitongLoggedIn,
                             homeworkSyncing = xuexitongSyncing,
                             homeworkLastSync = xuexitongLastSync,
@@ -1605,6 +1610,33 @@ fun TimetableScreen() {
             onReminderSettings = {
                 showSettings = false
                 showReminderSettings = true
+            },
+            onClearData = {
+                showSettings = false
+                runCatching {
+                    UserDataCleaner.clear(context, store)
+                }.onSuccess { cleared ->
+                    snapshot = cleared
+                    selectedWeek = cleared.term.weekOf(today)
+                    selectedCampus = Campus.XIASHA
+                    periods.clear()
+                    periods.addAll(SampleTimetable.periods)
+                    xuexitongLoggedIn = false
+                    xuexitongLastSync = null
+                    xuexitongSyncPreview = null
+                    xuexitongSubmitted = 0
+                    xuexitongNotice = null
+                    pendingXuexitongSync = false
+                    secondClassActivities = emptyList()
+                    secondClassError = null
+                    secondClassLoading = false
+                    selectedSecondClass = null
+                    selectedSecondClassGroup = null
+                    showSecondClass = false
+                    importMessage = "已清除课表、待办和登录状态"
+                }.onFailure { error ->
+                    importMessage = "清除失败：${error.message ?: "未知错误"}"
+                }
             },
             onDismiss = { showSettings = false }
         )
@@ -2933,8 +2965,11 @@ private fun SettingsDialog(
     onCampusChange: (Campus) -> Unit,
     onEditPeriods: () -> Unit,
     onReminderSettings: () -> Unit,
+    onClearData: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    var showClearConfirm by remember { mutableStateOf(false) }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("设置") },
@@ -2993,6 +3028,38 @@ private fun SettingsDialog(
                     )
                     Text("›")
                 }
+
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(DividerColor)
+                )
+                Spacer(Modifier.height(10.dp))
+                Button(
+                    onClick = { showClearConfirm = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFD32F2F),
+                        contentColor = Color.White
+                    ),
+                    elevation = ButtonDefaults.buttonElevation(
+                        defaultElevation = 0.dp,
+                        pressedElevation = 0.dp,
+                        focusedElevation = 0.dp,
+                        hoveredElevation = 0.dp,
+                        disabledElevation = 0.dp
+                    )
+                ) {
+                    Text("清除数据", fontWeight = FontWeight.SemiBold)
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "删除登录状态、课表、待办和校区/作息/提醒设置；校区恢复下沙。",
+                    fontSize = 10.sp,
+                    color = TextSecondary
+                )
             }
         },
         confirmButton = {
@@ -3001,6 +3068,34 @@ private fun SettingsDialog(
             }
         }
     )
+
+    if (showClearConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirm = false },
+            title = { Text("确认清除数据？") },
+            text = {
+                Text(
+                    "将删除本机保存的课表、待办、学习通/二课登录状态，以及校区、作息、提醒设置。\n" +
+                        "校区恢复为下沙校区，作息恢复默认 13 节。此操作不可撤销。"
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showClearConfirm = false
+                        onClearData()
+                    }
+                ) {
+                    Text("确认清除", color = Color(0xFFD32F2F))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearConfirm = false }) {
+                    Text("取消")
+                }
+            }
+        )
+    }
 }
 
 private fun weekRangeLabel(start: LocalDate, dayCount: Int): String {
