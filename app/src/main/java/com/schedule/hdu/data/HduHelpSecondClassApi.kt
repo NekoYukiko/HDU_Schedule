@@ -104,9 +104,12 @@ object HduHelpSecondClassApi {
         val start = parseTime(item.optString("activityStartTime"))
         val end = parseTime(item.optString("activityEndTime"))
         val host = item.optString("hostName").trim()
-        val description = item.optString("activityContent")
+        val rawDescription = item.optString("activityContent")
             .ifBlank { item.optString("description") }
             .trim()
+        val description = rawDescription.takeIf {
+            it.length >= 4 && !it.matches(Regex("""\d+"""))
+        }.orEmpty()
         return SecondClassActivity(
             id = item.optString("activityID"),
             title = item.optString("activityName").trim().ifBlank { "未命名活动" },
