@@ -53,6 +53,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import com.schedule.hdu.R
+import com.schedule.hdu.data.HduHelpApi
+import com.schedule.hdu.data.HduHelpTokenStore
 import com.schedule.hdu.data.RefreshRateLimiter
 import com.schedule.hdu.data.TimetablePreferences
 import com.schedule.hdu.data.TimetableStore
@@ -264,6 +266,11 @@ fun TimetableScreen() {
     }
 
     var showSettings by remember { mutableStateOf(false) }
+    var showHduHelpTokenDialog by remember { mutableStateOf(false) }
+    var hduHelpConfigured by remember { mutableStateOf(HduHelpTokenStore.hasToken(context)) }
+    var hduHelpTesting by remember { mutableStateOf(false) }
+    var hduHelpTestMessage by remember { mutableStateOf<String?>(null) }
+    val settingsScope = rememberCoroutineScope()
     var showCampusMap by remember { mutableStateOf(false) }
     var showImportOptions by remember { mutableStateOf(false) }
     var showAddCourseMenu by remember { mutableStateOf(false) }
@@ -1596,6 +1603,30 @@ fun TimetableScreen() {
         )
     }
 
+    if (showHduHelpTokenDialog) {
+        HduHelpTokenDialog(
+            onDismiss = { showHduHelpTokenDialog = false },
+            onSave = { token ->
+                runCatching { HduHelpTokenStore.save(context, token) }
+                    .onSuccess {
+                        hduHelpConfigured = true
+                        showHduHelpTokenDialog = false
+                        hduHelpTesting = true
+                        hduHelpTestMessage = null
+                        settingsScope.launch {
+                            val result = HduHelpApi.testToken(token)
+                            hduHelpTesting = false
+                            hduHelpTestMessage = (if (result.ok) "✓ " else "✗ ") + result.message
+                        }
+                    }
+                    .onFailure { error ->
+                        showHduHelpTokenDialog = false
+                        hduHelpTestMessage = "✗ 保存令牌失败：${error.message ?: "未知错误"}"
+                    }
+            }
+        )
+    }
+
     if (showSettings) {
         SettingsDialog(
             selectedCampus = selectedCampus,
@@ -1611,6 +1642,29 @@ fun TimetableScreen() {
                 showSettings = false
                 showReminderSettings = true
             },
+            hduHelpConfigured = hduHelpConfigured,
+            hduHelpTesting = hduHelpTesting,
+            hduHelpTestMessage = hduHelpTestMessage,
+            onConfigureHduHelp = { showHduHelpTokenDialog = true },
+            onTestHduHelp = {
+                val token = HduHelpTokenStore.load(context)
+                if (token == null) {
+                    hduHelpTestMessage = "✗ 还没有配置令牌"
+                } else {
+                    hduHelpTesting = true
+                    hduHelpTestMessage = null
+                    settingsScope.launch {
+                        val result = HduHelpApi.testToken(token)
+                        hduHelpTesting = false
+                        hduHelpTestMessage = (if (result.ok) "✓ " else "✗ ") + result.message
+                    }
+                }
+            },
+            onClearHduHelpToken = {
+                HduHelpTokenStore.clear(context)
+                hduHelpConfigured = false
+                hduHelpTestMessage = null
+            },
             onClearData = {
                 showSettings = false
                 runCatching {
@@ -1621,6 +1675,9 @@ fun TimetableScreen() {
                     selectedCampus = Campus.XIASHA
                     periods.clear()
                     periods.addAll(SampleTimetable.periods)
+                    hduHelpConfigured = false
+                    hduHelpTesting = false
+                    hduHelpTestMessage = null
                     xuexitongLoggedIn = false
                     xuexitongLastSync = null
                     xuexitongSyncPreview = null
@@ -2965,6 +3022,12 @@ private fun SettingsDialog(
     onCampusChange: (Campus) -> Unit,
     onEditPeriods: () -> Unit,
     onReminderSettings: () -> Unit,
+    hduHelpConfigured: Boolean,
+    hduHelpTesting: Boolean,
+    hduHelpTestMessage: String?,
+    onConfigureHduHelp: () -> Unit,
+    onTestHduHelp: () -> Unit,
+    onClearHduHelpToken: () -> Unit,
     onClearData: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -2974,7 +3037,11 @@ private fun SettingsDialog(
         onDismissRequest = onDismiss,
         title = { Text("设置") },
         text = {
-            Column {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 560.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
                 Text(
                     text = "我的校区",
                     fontSize = 12.sp,
@@ -3027,6 +3094,69 @@ private fun SettingsDialog(
                         textAlign = TextAlign.Start
                     )
                     Text("›")
+                }
+
+                Spacer(Modifier.height(8.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(DividerColor)
+                )
+                Spacer(Modifier.height(8.dp))
+
+                Text(
+                    text = "杭电助手 API 令牌",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextPrimary
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = if (hduHelpConfigured) {
+                        "已配置，仅本机加密保存"
+                    } else {
+                        "未配置，用于只读课表/学习通连接测试"
+                    },
+                    fontSize = 10.sp,
+                    color = TextSecondary
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = onConfigureHduHelp,
+                        contentPadding = PaddingValues(horizontal = 4.dp)
+                    ) {
+                        Text(if (hduHelpConfigured) "更换令牌" else "设置令牌", fontSize = 11.sp)
+                    }
+                    TextButton(
+                        onClick = onTestHduHelp,
+                        enabled = hduHelpConfigured && !hduHelpTesting,
+                        contentPadding = PaddingValues(horizontal = 4.dp)
+                    ) {
+                        Text(if (hduHelpTesting) "测试中…" else "测试连接", fontSize = 11.sp)
+                    }
+                    if (hduHelpConfigured) {
+                        TextButton(
+                            onClick = onClearHduHelpToken,
+                            contentPadding = PaddingValues(horizontal = 4.dp)
+                        ) {
+                            Text("清除令牌", fontSize = 11.sp, color = Color(0xFFD32F2F))
+                        }
+                    }
+                }
+                hduHelpTestMessage?.let { message ->
+                    Text(
+                        text = message,
+                        fontSize = 10.sp,
+                        color = if (message.startsWith("✓")) {
+                            Color(0xFF2E7D32)
+                        } else {
+                            MaterialTheme.colorScheme.error
+                        }
+                    )
                 }
 
                 Spacer(Modifier.height(10.dp))

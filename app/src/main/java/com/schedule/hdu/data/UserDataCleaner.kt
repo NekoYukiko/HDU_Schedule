@@ -31,6 +31,7 @@ object UserDataCleaner {
 
         XuexitongAuth.clear(context)
         ErkeAuth.clear(context)
+        HduHelpTokenStore.clear(context)
         SecondClassCache.clear(context)
         HomeworkSyncRecord.clear(context)
 
