@@ -117,12 +117,12 @@ fun CourseDetailDialog(
                         Text("删除", color = MaterialTheme.colorScheme.error)
                     }
                     Spacer(Modifier.weight(1f))
-                    TextButton(onClick = onDismiss) {
-                        Text("关闭")
-                    }
-                    Spacer(Modifier.width(4.dp))
                     TextButton(onClick = onEdit) {
                         Text("编辑")
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    TextButton(onClick = onDismiss) {
+                        Text("关闭")
                     }
                 }
             }
@@ -134,12 +134,16 @@ fun CourseDetailDialog(
 fun DeleteCourseDialog(
     item: CourseWithSessions,
     periods: List<Period>,
+    secondClass: Boolean = false,
+    secondClassStarted: Boolean = false,
+    deleting: Boolean = false,
+    error: String? = null,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("删除课程？") },
+        title = { Text(if (secondClass) "删除二课日程？" else "删除课程？") },
         text = {
             Column {
                 Text(
@@ -157,15 +161,31 @@ fun DeleteCourseDialog(
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "删除后不可恢复。",
+                    text = when {
+                        secondClassStarted -> "该二课已经开始，删除日程不会取消学校报名。"
+                        secondClass -> "删除后会同时取消该二课在学校的报名；取消失败时不会删除日程。"
+                        else -> "删除后不可恢复。"
+                    },
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.error
                 )
+                if (!error.isNullOrBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(error, fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
+                }
             }
         },
         confirmButton = {
-            TextButton(onClick = onConfirm) {
-                Text("删除", color = MaterialTheme.colorScheme.error)
+            TextButton(onClick = onConfirm, enabled = !deleting) {
+                Text(
+                    when {
+                        deleting -> "正在取消报名…"
+                        secondClassStarted -> "删除日程"
+                        secondClass -> "取消报名并删除"
+                        else -> "删除"
+                    },
+                    color = MaterialTheme.colorScheme.error
+                )
             }
         },
         dismissButton = {

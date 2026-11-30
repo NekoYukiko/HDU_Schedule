@@ -66,7 +66,29 @@ object HduHelpApi {
             else ->
                 "课表可用；学习通接口返回 ${homework.describe()}"
         }
-        HduHelpTestResult(true, detail)
+
+        val secondClass = request(
+            "$BASE/hduhelp-neo/campuslife/activities?status=8&page=1&pageSize=1",
+            clean
+        )
+        val sunrun = request(
+            "$BASE/hduhelp-neo/subscription/sunrun/overview",
+            clean
+        )
+        val secondPart = when {
+            secondClass.httpCode in 200..299 && secondClass.bizCode == 0 -> "二课接口可用"
+            secondClass.httpCode == 403 -> "二课缺少权限"
+            secondClass.httpCode == 401 -> "二课鉴权失败"
+            else -> "二课接口返回 ${secondClass.describe()}"
+        }
+        val sunrunPart = when {
+            sunrun.httpCode in 200..299 && sunrun.bizCode == 0 -> "阳光长跑接口可用"
+            sunrun.bizCode == 40920 -> "阳光长跑未服务授权"
+            sunrun.httpCode == 403 -> "阳光长跑缺少权限"
+            sunrun.httpCode == 401 -> "阳光长跑鉴权失败"
+            else -> "阳光长跑接口返回 ${sunrun.describe()}"
+        }
+        HduHelpTestResult(true, "$detail；$secondPart；$sunrunPart")
     }
 
     private data class ApiCall(

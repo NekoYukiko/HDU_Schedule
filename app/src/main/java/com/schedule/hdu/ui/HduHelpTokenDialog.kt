@@ -61,15 +61,19 @@ fun HduHelpTokenDialog(
                     .verticalScroll(rememberScrollState())
             ) {
                 Text(
-                    "在杭电助手创建个人访问令牌（PAT），只勾选需要的权限。",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    "获取方式：我的 → 应用与服务授权 → 创建令牌 → 选择到期时间与动态权限（或手动勾选权限）→ 创建令牌 → 复制到软件。",
+                    fontSize = 11.sp
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "课表：academic:schedule:read\n" +
-                        "学习通：academic:homework:read",
-                    fontSize = 11.sp
+                    "本软件会使用以下权限：\n" +
+                        "· 读取课程与开班课信息\n" +
+                        "· 读取本人学习通作业\n" +
+                        "· 读取二课活动与公共目录\n" +
+                        "· 报名或取消二课活动\n" +
+                        "· 读取阳光长跑数据",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -80,12 +84,12 @@ fun HduHelpTokenDialog(
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(
-                        onClick = { open("https://neo.hduhelp.com/account/tokens/new") },
+                        onClick = { open("https://neo.hduhelp.com/navigation") },
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(
                             horizontal = 4.dp
                         )
                     ) {
-                        Text("创建令牌", fontSize = 11.sp)
+                        Text("获取令牌", fontSize = 12.sp)
                     }
                     TextButton(
                         onClick = { open("https://neo.hduhelp.com/account/security") },
@@ -93,7 +97,7 @@ fun HduHelpTokenDialog(
                             horizontal = 4.dp
                         )
                     ) {
-                        Text("服务授权", fontSize = 11.sp)
+                        Text("服务授权", fontSize = 12.sp)
                     }
                 }
                 Spacer(Modifier.height(6.dp))
@@ -106,11 +110,6 @@ fun HduHelpTokenDialog(
                     visualTransformation = PasswordVisualTransformation()
                 )
                 Spacer(Modifier.height(6.dp))
-                Text(
-                    "令牌只加密保存在本机，不会上传。",
-                    fontSize = 10.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
                 error?.let {
                     Spacer(Modifier.height(6.dp))
                     Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
@@ -126,11 +125,11 @@ fun HduHelpTokenDialog(
                     else -> onSave(clean)
                 }
             }) {
-                Text("保存并测试")
+                Text("保存并测试", fontSize = 12.sp)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+            TextButton(onClick = onDismiss) { Text("取消", fontSize = 12.sp) }
         }
     )
 }

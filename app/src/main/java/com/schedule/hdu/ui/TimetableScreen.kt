@@ -56,8 +56,10 @@ import com.schedule.hdu.R
 import com.schedule.hdu.data.HduHelpApi
 import com.schedule.hdu.data.HduHelpMapper
 import com.schedule.hdu.data.HduHelpSecondClassApi
+import com.schedule.hdu.data.HduHelpSunrunApi
 import com.schedule.hdu.data.HduHelpSyncApi
 import com.schedule.hdu.data.HduHelpTokenStore
+import com.schedule.hdu.data.SunrunCache
 import com.schedule.hdu.data.RefreshRateLimiter
 import com.schedule.hdu.data.TimetablePreferences
 import com.schedule.hdu.data.TimetableStore
@@ -80,6 +82,7 @@ import com.schedule.hdu.data.xuexitong.HomeworkSyncRecord
 import com.schedule.hdu.data.xuexitong.XuexitongAuth
 import com.schedule.hdu.model.*
 import com.schedule.hdu.reminder.HomeworkReminderScheduler
+import com.schedule.hdu.reminder.HomeworkAutoSyncScheduler
 import com.schedule.hdu.reminder.ReminderScheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
@@ -263,7 +266,8 @@ fun TimetableScreen() {
         }
     }
 
-    var showSettings by remember { mutableStateOf(false) }
+    var activePage by remember { mutableIntStateOf(1) }
+    var sunrunResetVersion by remember { mutableIntStateOf(0) }
     var showHduHelpTokenDialog by remember { mutableStateOf(false) }
     var hduHelpConfigured by remember { mutableStateOf(HduHelpTokenStore.hasToken(context)) }
     var hduHelpTesting by remember { mutableStateOf(false) }
@@ -282,8 +286,15 @@ fun TimetableScreen() {
     var secondClassApplying by remember { mutableStateOf(false) }
     var secondClassDetailLoading by remember { mutableStateOf(false) }
     var secondClassApplyError by remember { mutableStateOf<String?>(null) }
+    var secondClassDeleting by remember { mutableStateOf(false) }
+    var secondClassDeleteError by remember { mutableStateOf<String?>(null) }
     var showTextImport by remember { mutableStateOf(false) }
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
+    val pagerState = rememberPagerState(initialPage = 1, pageCount = { 4 })
+    LaunchedEffect(pagerState.currentPage) {
+        if (activePage == 1 || activePage == 2) {
+            activePage = if (pagerState.currentPage == 0) 1 else 2
+        }
+    }
     var showPeriodEditor by remember { mutableStateOf(false) }
     var showEditor by remember { mutableStateOf(false) }
     var editorTarget by remember { mutableStateOf<CourseWithSessions?>(null) }
@@ -291,6 +302,9 @@ fun TimetableScreen() {
     var deleteTarget by remember { mutableStateOf<CourseWithSessions?>(null) }
     var conflictWarning by remember { mutableStateOf<List<ConflictInfo>>(emptyList()) }
     var conflictCourseName by remember { mutableStateOf("") }
+    var conflictBannerExpanded by remember { mutableStateOf(false) }
+    var conflictBannerClosed by remember { mutableStateOf(false) }
+    var mutedConflictIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var icsPreview by remember { mutableStateOf<IcsParseResult?>(null) }
     var icsFileName by remember { mutableStateOf<String?>(null) }
     var icsLoading by remember { mutableStateOf(false) }
@@ -323,6 +337,11 @@ fun TimetableScreen() {
     var showTermEditor by remember { mutableStateOf(false) }
     var termEditorTarget by remember { mutableStateOf<Term?>(null) }
     var showReminderSettings by remember { mutableStateOf(false) }
+    var showCourseReminders by remember { mutableStateOf(false) }
+    var homeworkSyncEnabled by remember { mutableStateOf(preferences.isHomeworkSyncEnabled()) }
+    LaunchedEffect(homeworkSyncEnabled) {
+        HomeworkAutoSyncScheduler.schedule(context)
+    }
     var screenshotBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var screenshotBytes by remember { mutableStateOf<ByteArray?>(null) }
     var showImageConsent by remember { mutableStateOf(false) }
@@ -442,9 +461,16 @@ fun TimetableScreen() {
             .map { Occurrence(item.course, it) }
     }
     val conflictPairs = findConflictPairs(baseOccurrences)
+    val visibleConflictPairs = conflictPairs.filter {
+        it.first.session.id !in mutedConflictIds && it.second.session.id !in mutedConflictIds
+    }
     val conflictIds = conflictSessionIds(conflictPairs)
     val occurrences = baseOccurrences.map {
-        if (it.session.id in conflictIds) it.copy(isConflict = true) else it
+        if (it.session.id in conflictIds && it.session.id !in mutedConflictIds) {
+            it.copy(isConflict = true)
+        } else {
+            it
+        }
     }
     val visibleSecondClass = if (showSecondClass) {
         filterSecondClassForWeek(
@@ -657,8 +683,10 @@ fun TimetableScreen() {
                             val scheduledIds = working.courses
                                 .mapNotNull { it.course.secondClassId }
                                 .toSet()
+                            val nowDateTime = LocalDateTime.now()
                             joined.activities
                                 .filter { it.id !in scheduledIds }
+                                .filter { it.end?.isAfter(nowDateTime) == true }
                                 .forEach { activity ->
                                     val draft = buildSecondClassCourse(activity, term, periods)
                                     if (draft != null) {
@@ -943,11 +971,157 @@ fun TimetableScreen() {
                     .weight(1f)
                     .fillMaxWidth()
             ) {
+                if (activePage == 0) {
+                    SunrunScreen(campus = selectedCampus)
+                } else if (activePage == 3) {
+                    SettingsScreen(
+                        selectedCampus = selectedCampus,
+                        onCampusChange = { campus ->
+                            selectedCampus = campus
+                            preferences.saveCampus(campus)
+                        },
+                        onEditPeriods = { showPeriodEditor = true },
+                        onReminderSettings = { showReminderSettings = true },
+                        onCourseReminders = { showCourseReminders = true },
+                        homeworkSyncEnabled = homeworkSyncEnabled,
+                        onHomeworkSyncChange = { enabled ->
+                            homeworkSyncEnabled = enabled
+                            preferences.saveHomeworkSyncEnabled(enabled)
+                        },
+                        hduHelpConfigured = hduHelpConfigured,
+                        hduHelpTesting = hduHelpTesting,
+                        hduHelpTestMessage = hduHelpTestMessage,
+                        onConfigureHduHelp = { showHduHelpTokenDialog = true },
+                        onTestHduHelp = {
+                            val token = HduHelpTokenStore.load(context)
+                            if (token == null) {
+                                hduHelpTestMessage = "✗ 还没有配置令牌"
+                            } else {
+                                hduHelpTesting = true
+                                hduHelpTestMessage = null
+                                settingsScope.launch {
+                                    val result = HduHelpApi.testToken(token)
+                                    hduHelpTesting = false
+                                    hduHelpTestMessage = (if (result.ok) "✓ " else "✗ ") + result.message
+                                }
+                            }
+                        },
+                        onClearHduHelpToken = {
+                            HduHelpTokenStore.clear(context)
+                            hduHelpConfigured = false
+                            hduHelpTestMessage = null
+                        },
+                        onClearData = {
+                            runCatching {
+                                UserDataCleaner.clear(context, store)
+                            }.onSuccess { cleared ->
+                                snapshot = cleared
+                                selectedWeek = cleared.term.weekOf(today)
+                                selectedCampus = Campus.XIASHA
+                                periods.clear()
+                                periods.addAll(SampleTimetable.periods)
+                                hduHelpConfigured = false
+                                hduHelpTesting = false
+                                hduHelpTestMessage = null
+                                xuexitongLoggedIn = false
+                                xuexitongLastSync = null
+                                xuexitongSyncPreview = null
+                                xuexitongSubmitted = 0
+                                xuexitongNotice = null
+                                secondClassActivities = emptyList()
+                                secondClassError = null
+                                secondClassLoading = false
+                                selectedSecondClass = null
+                                selectedSecondClassGroup = null
+                                showSecondClass = false
+                                sunrunResetVersion++
+                                importMessage = "已清除课表、待办和登录状态"
+                            }.onFailure { error ->
+                                importMessage = "清除失败：${error.message ?: "未知错误"}"
+                            }
+                        }
+                    )
+                } else {
                 HorizontalPager(
                     state = pagerState,
                     modifier = Modifier.fillMaxSize()
                 ) { page ->
                 if (page == 0) {
+                    SunrunScreen(
+                        campus = selectedCampus,
+                        resetVersion = sunrunResetVersion
+                    )
+                } else if (page == 3) {
+    SettingsScreen(
+                            selectedCampus = selectedCampus,
+                            onCampusChange = { campus ->
+                                selectedCampus = campus
+                                preferences.saveCampus(campus)
+                            },
+                            onEditPeriods = { showPeriodEditor = true },
+                            onReminderSettings = { showReminderSettings = true },
+                            onCourseReminders = { showCourseReminders = true },
+                            homeworkSyncEnabled = homeworkSyncEnabled,
+                            onHomeworkSyncChange = { enabled ->
+                                homeworkSyncEnabled = enabled
+                                preferences.saveHomeworkSyncEnabled(enabled)
+                            },
+                            hduHelpConfigured = hduHelpConfigured,
+                            hduHelpTesting = hduHelpTesting,
+                            hduHelpTestMessage = hduHelpTestMessage,
+                            onConfigureHduHelp = { showHduHelpTokenDialog = true },
+                            onTestHduHelp = {
+                                val token = HduHelpTokenStore.load(context)
+                                if (token == null) {
+                                    hduHelpTestMessage = "✗ 还没有配置令牌"
+                                } else {
+                                    hduHelpTesting = true
+                                    hduHelpTestMessage = null
+                                    settingsScope.launch {
+                                        val result = HduHelpApi.testToken(token)
+                                        hduHelpTesting = false
+                                        hduHelpTestMessage = (if (result.ok) "✓ " else "✗ ") + result.message
+                                    }
+                                }
+                            },
+                            onClearHduHelpToken = {
+                                HduHelpTokenStore.clear(context)
+                                hduHelpConfigured = false
+                                hduHelpTestMessage = null
+                            },
+                            onClearData = {
+                                runCatching {
+                                    UserDataCleaner.clear(context, store)
+                                }.onSuccess { cleared ->
+                                    snapshot = cleared
+                                    selectedWeek = cleared.term.weekOf(today)
+                                    selectedCampus = Campus.XIASHA
+                                    periods.clear()
+                                    periods.addAll(SampleTimetable.periods)
+                                    hduHelpConfigured = false
+                                    hduHelpTesting = false
+                                    hduHelpTestMessage = null
+                                    xuexitongLoggedIn = false
+                                    xuexitongLastSync = null
+                                    xuexitongSyncPreview = null
+                                    xuexitongSubmitted = 0
+                                    xuexitongNotice = null
+                                    secondClassActivities = emptyList()
+                                    secondClassError = null
+                                    secondClassLoading = false
+                                    selectedSecondClass = null
+                                    selectedSecondClassGroup = null
+                                    showSecondClass = false
+                                    sunrunResetVersion++
+                                    homeworkSyncEnabled = preferences.isHomeworkSyncEnabled()
+                                    HomeworkAutoSyncScheduler.schedule(context)
+                                    importMessage = "已清除课表、待办和登录状态"
+                                }.onFailure { error ->
+                                    importMessage = "清除失败：${error.message ?: "未知错误"}"
+                                }
+                            }
+                        )
+                } else if (page == 1) {
                     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
             TimetableHeader(
@@ -958,8 +1132,7 @@ fun TimetableScreen() {
                 onPrev = { selectedWeek = (selectedWeek - 1).coerceAtLeast(1) },
                 onNext = { selectedWeek = (selectedWeek + 1).coerceAtMost(term.totalWeeks) },
                 onTermClick = { showTermManager = true },
-                onImport = { showImportOptions = true },
-                onSettings = { showSettings = true }
+                onImport = { showImportOptions = true }
             )
 
             if (!term.isInTerm(today)) {
@@ -984,10 +1157,21 @@ fun TimetableScreen() {
                 )
             }
 
-            if (conflictPairs.isNotEmpty()) {
+            if (visibleConflictPairs.isNotEmpty() && !conflictBannerClosed) {
                 ConflictBanner(
-                    pairs = conflictPairs,
-                    periods = periods
+                    pairs = visibleConflictPairs,
+                    periods = periods,
+                    expanded = conflictBannerExpanded,
+                    onToggleExpanded = { conflictBannerExpanded = !conflictBannerExpanded },
+                    onClose = { conflictBannerClosed = true },
+                    onJump = { pair ->
+                        val session = pair.first.session
+                        selectedWeek = session.weeks.firstOrNull() ?: selectedWeek
+                    },
+                    onKeep = { pair ->
+                        mutedConflictIds = mutedConflictIds +
+                            pair.first.session.id + pair.second.session.id
+                    }
                 )
             }
 
@@ -1016,7 +1200,7 @@ fun TimetableScreen() {
                             )
                         }
                         if (!hduHelpConfigured) {
-                            TextButton(onClick = { showSettings = true }) {
+                            TextButton(onClick = { activePage = 3 }) {
                                 Text("配置令牌", fontSize = 11.sp)
                             }
                         } else {
@@ -1126,16 +1310,17 @@ fun TimetableScreen() {
                                 HomeworkReminderScheduler.rescheduleAll(context, snapshot.todos)
                             },
                             homeworkLoggedIn = hduHelpConfigured,
+                            homeworkSyncEnabled = homeworkSyncEnabled,
                             homeworkSyncing = xuexitongSyncing,
                             homeworkLastSync = xuexitongLastSync,
                             onSyncHomework = {
                                 if (!hduHelpConfigured) {
-                                    showSettings = true
+                                    activePage = 3
                                     xuexitongNotice = "请先在设置里配置杭电助手令牌"
                                 } else {
                                     val token = HduHelpTokenStore.load(context)
                                     if (token == null) {
-                                        showSettings = true
+                                        activePage = 3
                                         xuexitongNotice = "请先在设置里配置杭电助手令牌"
                                     } else if (!refreshLimiter.tryAcquire(RefreshRateLimiter.KEY_XUEXITONG)) {
                                         val wait = refreshLimiter.remainingSeconds(
@@ -1184,17 +1369,22 @@ fun TimetableScreen() {
                     }
                 }
                 }
+                }
         }
         Box(modifier = Modifier.align(Alignment.BottomCenter)) {
             BottomNavBar(
-                selectedIndex = if (pagerState.currentPage == 0) 0 else 1,
+                selectedIndex = pagerState.currentPage,
                 todoBadge = todoBadge,
                 onSelectCourse = {
-                    scope.launch { pagerState.animateScrollToPage(0) }
-                },
-                onSelectTodo = {
+                    activePage = 1
                     scope.launch { pagerState.animateScrollToPage(1) }
                 },
+                onSelectTodo = {
+                    activePage = 2
+                    scope.launch { pagerState.animateScrollToPage(2) }
+                },
+                onSunRun = { activePage = 1; scope.launch { pagerState.animateScrollToPage(0) } },
+                onSettings = { activePage = 1; scope.launch { pagerState.animateScrollToPage(3) } },
                 onCenterClick = { showCampusMap = true }
             )
         }
@@ -1396,12 +1586,12 @@ fun TimetableScreen() {
             onImportHduHelp = {
                 showImportOptions = false
                 if (!hduHelpConfigured) {
-                    showSettings = true
+                    activePage = 3
                     importMessage = "请先在设置里配置杭电助手令牌"
                 } else {
                     val token = HduHelpTokenStore.load(context)
                     if (token == null) {
-                        showSettings = true
+                        activePage = 3
                         importMessage = "请先在设置里配置杭电助手令牌"
                     } else {
                         importMessage = "正在读取杭电助手课表…"
@@ -1674,6 +1864,18 @@ fun TimetableScreen() {
         )
     }
 
+    if (showCourseReminders) {
+        CourseReminderDialog(
+            courses = currentTermCourses,
+            onDismiss = { showCourseReminders = false },
+            onSave = { enabledIds ->
+                snapshot = store.updateCourseReminders(snapshot, enabledIds)
+                showCourseReminders = false
+                reminderRevision++
+            }
+        )
+    }
+
     if (showAddCourseMenu) {
         AddCourseMenuDialog(
             onCustom = {
@@ -1704,6 +1906,27 @@ fun TimetableScreen() {
                             val result = HduHelpApi.testToken(token)
                             hduHelpTesting = false
                             hduHelpTestMessage = (if (result.ok) "✓ " else "✗ ") + result.message
+
+                            runCatching {
+                                val payload = HduHelpSyncApi.fetchSchedule(token)
+                                HduHelpMapper.map(payload)
+                            }.onSuccess { drafts ->
+                                if (drafts.isNotEmpty()) {
+                                    snapshot = store.replaceHduHelpCourses(
+                                        snapshot,
+                                        snapshot.term.id,
+                                        drafts
+                                    )
+                                    importMessage = "已自动导入杭电助手课表：${drafts.size} 门"
+                                }
+                            }.onFailure { error ->
+                                importMessage = "课表自动导入失败：${error.message ?: "未知错误"}"
+                            }
+
+                            runCatching { HduHelpSunrunApi.fetch(token) }
+                                .onSuccess { sunrun ->
+                                    SunrunCache.save(context, sunrun)
+                                }
                         }
                     }
                     .onFailure { error ->
@@ -1711,77 +1934,6 @@ fun TimetableScreen() {
                         hduHelpTestMessage = "✗ 保存令牌失败：${error.message ?: "未知错误"}"
                     }
             }
-        )
-    }
-
-    if (showSettings) {
-        SettingsDialog(
-            selectedCampus = selectedCampus,
-            onCampusChange = { campus ->
-                selectedCampus = campus
-                preferences.saveCampus(campus)
-            },
-            onEditPeriods = {
-                showSettings = false
-                showPeriodEditor = true
-            },
-            onReminderSettings = {
-                showSettings = false
-                showReminderSettings = true
-            },
-            hduHelpConfigured = hduHelpConfigured,
-            hduHelpTesting = hduHelpTesting,
-            hduHelpTestMessage = hduHelpTestMessage,
-            onConfigureHduHelp = { showHduHelpTokenDialog = true },
-            onTestHduHelp = {
-                val token = HduHelpTokenStore.load(context)
-                if (token == null) {
-                    hduHelpTestMessage = "✗ 还没有配置令牌"
-                } else {
-                    hduHelpTesting = true
-                    hduHelpTestMessage = null
-                    settingsScope.launch {
-                        val result = HduHelpApi.testToken(token)
-                        hduHelpTesting = false
-                        hduHelpTestMessage = (if (result.ok) "✓ " else "✗ ") + result.message
-                    }
-                }
-            },
-            onClearHduHelpToken = {
-                HduHelpTokenStore.clear(context)
-                hduHelpConfigured = false
-                hduHelpTestMessage = null
-            },
-            onClearData = {
-                showSettings = false
-                runCatching {
-                    UserDataCleaner.clear(context, store)
-                }.onSuccess { cleared ->
-                    snapshot = cleared
-                    selectedWeek = cleared.term.weekOf(today)
-                    selectedCampus = Campus.XIASHA
-                    periods.clear()
-                    periods.addAll(SampleTimetable.periods)
-                    hduHelpConfigured = false
-                    hduHelpTesting = false
-                    hduHelpTestMessage = null
-                    xuexitongLoggedIn = false
-                    xuexitongLastSync = null
-                    xuexitongSyncPreview = null
-                    xuexitongSubmitted = 0
-                    xuexitongNotice = null
-                    secondClassActivities = emptyList()
-                    secondClassError = null
-                    secondClassLoading = false
-                    selectedSecondClass = null
-                    selectedSecondClassGroup = null
-                    showSecondClass = false
-                    importMessage = "已清除课表、待办和登录状态"
-                }.onFailure { error ->
-                    importMessage = "清除失败：${error.message ?: "未知错误"}"
-                }
-            },
-            onDismiss = { showSettings = false }
         )
     }
 
@@ -1822,19 +1974,68 @@ fun TimetableScreen() {
             },
             onDelete = {
                 detailTarget = null
+                secondClassDeleteError = null
                 deleteTarget = item
             }
         )
     }
 
     deleteTarget?.let { item ->
+        val secondClassId = item.course.secondClassId
+        val now = LocalDateTime.now()
+        val secondClassStarted = item.sessions.any { session ->
+            val date = session.date ?: return@any false
+            val start = session.startTime
+                ?: periods.firstOrNull { it.index == session.startPeriod }?.start
+                ?: return@any false
+            !LocalDateTime.of(date, start).isAfter(now)
+        }
         DeleteCourseDialog(
             item = item,
             periods = periods,
-            onDismiss = { deleteTarget = null },
+            secondClass = secondClassId != null,
+            secondClassStarted = secondClassStarted,
+            deleting = secondClassDeleting,
+            error = secondClassDeleteError,
+            onDismiss = {
+                if (!secondClassDeleting) {
+                    deleteTarget = null
+                    secondClassDeleteError = null
+                }
+            },
             onConfirm = {
-                snapshot = store.deleteCourse(snapshot, item.course.id)
-                deleteTarget = null
+                if (secondClassId == null) {
+                    snapshot = store.deleteCourse(snapshot, item.course.id)
+                    deleteTarget = null
+                } else if (secondClassStarted) {
+                    snapshot = store.deleteCourse(snapshot, item.course.id)
+                    deleteTarget = null
+                    importMessage = "已删除已开始的二课日程（未取消报名）：${item.course.name}"
+                } else {
+                    val token = HduHelpTokenStore.load(context)
+                    if (token == null) {
+                        secondClassDeleteError = "请先在设置里配置杭电助手令牌"
+                    } else {
+                        secondClassDeleting = true
+                        secondClassDeleteError = null
+                        scope.launch {
+                            runCatching {
+                                HduHelpSecondClassApi.cancel(token, secondClassId)
+                            }.onSuccess { result ->
+                                if (result.ok) {
+                                    snapshot = store.deleteCourse(snapshot, item.course.id)
+                                    deleteTarget = null
+                                    importMessage = "已取消报名并删除：${item.course.name}"
+                                } else {
+                                    secondClassDeleteError = result.message
+                                }
+                            }.onFailure { error ->
+                                secondClassDeleteError = "取消报名失败：${error.message ?: "未知错误"}"
+                            }
+                            secondClassDeleting = false
+                        }
+                    }
+                }
             }
         )
     }
@@ -2031,8 +2232,7 @@ private fun TimetableHeader(
     onPrev: () -> Unit,
     onNext: () -> Unit,
     onTermClick: () -> Unit,
-    onImport: () -> Unit,
-    onSettings: () -> Unit
+    onImport: () -> Unit
 ) {
     Column(modifier = Modifier.fillMaxWidth().background(Color.White)) {
         Row(
@@ -2067,12 +2267,6 @@ private fun TimetableHeader(
                 contentPadding = PaddingValues(horizontal = 4.dp)
             ) {
                 Text("导入", fontSize = 12.sp)
-            }
-            TextButton(
-                onClick = onSettings,
-                contentPadding = PaddingValues(horizontal = 4.dp)
-            ) {
-                Text("设置", fontSize = 12.sp)
             }
         }
 
@@ -2204,7 +2398,12 @@ private fun SubscriptionStatusBanner(
 @Composable
 private fun ConflictBanner(
     pairs: List<ConflictPair>,
-    periods: List<Period>
+    periods: List<Period>,
+    expanded: Boolean,
+    onToggleExpanded: () -> Unit,
+    onClose: () -> Unit,
+    onJump: (ConflictPair) -> Unit,
+    onKeep: (ConflictPair) -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -2235,25 +2434,51 @@ private fun ConflictBanner(
                 text = "本周有 ${pairs.size} 处时间冲突，已保留全部课程",
                 fontSize = 11.sp,
                 color = ConflictRed,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable(onClick = onToggleExpanded)
             )
+            TextButton(onClick = onToggleExpanded, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                Text(if (expanded) "收起" else "展开", fontSize = 10.sp, color = ConflictRed)
+            }
+            TextButton(onClick = onClose, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                Text("×", fontSize = 16.sp, color = ConflictRed)
+            }
         }
-        pairs.take(3).forEach { pair ->
+        val shown = if (expanded) pairs else pairs.take(2)
+        shown.forEach { pair ->
             val session = pair.first.session
-            Text(
-                text = "· ${SampleTimetable.weekdayLabels[session.dayOfWeek - 1]} " +
-                    session.timeLabel(periods) + "：" +
-                    pair.first.course.name + " / " + pair.second.course.name,
-                fontSize = 10.sp,
-                lineHeight = 14.sp,
-                color = ConflictRed.copy(alpha = 0.9f),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onJump(pair) }
+                    .padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "· ${SampleTimetable.weekdayLabels[session.dayOfWeek - 1]} " +
+                        session.timeLabel(periods) + "：" +
+                        pair.first.course.name + " / " + pair.second.course.name,
+                    fontSize = 10.sp,
+                    lineHeight = 14.sp,
+                    color = ConflictRed.copy(alpha = 0.9f),
+                    modifier = Modifier.weight(1f),
+                    maxLines = if (expanded) 3 else 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (expanded) {
+                    TextButton(
+                        onClick = { onKeep(pair) },
+                        contentPadding = PaddingValues(horizontal = 4.dp)
+                    ) {
+                        Text("保留并隐藏", fontSize = 9.sp, color = ConflictRed)
+                    }
+                }
+            }
         }
-        if (pairs.size > 3) {
+        if (!expanded && pairs.size > 2) {
             Text(
-                text = "… 还有 ${pairs.size - 3} 处",
+                text = "… 还有 ${pairs.size - 2} 处",
                 fontSize = 10.sp,
                 color = ConflictRed.copy(alpha = 0.9f)
             )
@@ -3270,12 +3495,6 @@ private fun SettingsDialog(
                 ) {
                     Text("清除数据", fontWeight = FontWeight.SemiBold)
                 }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "删除登录状态、课表、待办和校区/作息/提醒设置；校区恢复下沙。",
-                    fontSize = 10.sp,
-                    color = TextSecondary
-                )
             }
         },
         confirmButton = {

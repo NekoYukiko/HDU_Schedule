@@ -70,6 +70,22 @@ object HduHelpSecondClassApi {
             )
         }
 
+    suspend fun cancel(token: String, activityId: String): SecondClassApplyResult =
+        withContext(Dispatchers.IO) {
+            val json = request("$BASE$PATH/$activityId/registration", token, "DELETE")
+            val data = json.optJSONObject("data")
+            val success = data?.optBoolean("success", false) == true
+            val registered = data?.optBoolean("registered", false) == true
+            val message = data?.optString("message").orEmpty()
+            SecondClassApplyResult(
+                ok = success || !registered,
+                registered = registered,
+                message = message.ifBlank {
+                    if (success || !registered) "已取消报名" else "取消报名失败"
+                }
+            )
+        }
+
     private fun request(
         url: String,
         token: String,

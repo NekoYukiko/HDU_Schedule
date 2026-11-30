@@ -69,6 +69,7 @@ fun TodoScreen(
     onToggle: (TodoItem) -> Unit,
     onUpdateTodo: (TodoItem) -> Unit = {},
     homeworkLoggedIn: Boolean = false,
+    homeworkSyncEnabled: Boolean = true,
     homeworkSyncing: Boolean = false,
     homeworkLastSync: String? = null,
     onSyncHomework: () -> Unit = {}
@@ -309,11 +310,12 @@ fun TodoScreen(
                     val showSyncProgress = homeworkSyncing || syncActive
                     TextButton(
                         onClick = onSyncHomework,
-                        enabled = !showSyncProgress,
+                        enabled = !showSyncProgress && homeworkSyncEnabled,
                         contentPadding = PaddingValues(horizontal = 8.dp)
                     ) {
                         Text(
                             text = when {
+                                !homeworkSyncEnabled -> "已关闭同步"
                                 showSyncProgress -> "同步中…"
                                 homeworkLoggedIn -> "同步学习通"
                                 else -> "配置令牌"

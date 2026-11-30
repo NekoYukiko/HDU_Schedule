@@ -71,6 +71,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".reminder.HomeworkAutoSyncReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".reminder.ReminderRescheduleReceiver"
             android:enabled="true"
             android:exported="true">

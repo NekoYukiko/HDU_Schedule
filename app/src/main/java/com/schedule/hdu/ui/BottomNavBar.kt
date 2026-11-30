@@ -1,5 +1,7 @@
 package com.schedule.hdu.ui
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -7,9 +9,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -19,9 +23,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.schedule.hdu.R
 
 private val NavBlue = Color(0xFF1E63F5)
 private val NavGray = Color(0xFF6B7480)
@@ -33,12 +39,14 @@ fun BottomNavBar(
     todoBadge: Int,
     onSelectCourse: () -> Unit,
     onSelectTodo: () -> Unit,
+    onSunRun: () -> Unit,
+    onSettings: () -> Unit,
     onCenterClick: () -> Unit
 ) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 26.dp, vertical = 8.dp)
+            .padding(horizontal = 14.dp, vertical = 8.dp)
             .height(76.dp)
     ) {
         Surface(
@@ -55,8 +63,22 @@ fun BottomNavBar(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 NavItem(
-                    label = "课程表",
+                    label = "阳光长跑",
                     selected = selectedIndex == 0,
+                    onClick = onSunRun,
+                    modifier = Modifier.weight(1f),
+                    icon = { color ->
+                        Icon(
+                            painter = painterResource(R.drawable.ic_directions_run),
+                            contentDescription = null,
+                            tint = color,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                )
+                NavItem(
+                    label = "课程表",
+                    selected = selectedIndex == 1,
                     onClick = onSelectCourse,
                     modifier = Modifier.weight(1f),
                     icon = { color -> CalendarIcon(color, Modifier.size(24.dp)) }
@@ -64,11 +86,18 @@ fun BottomNavBar(
                 Spacer(Modifier.width(78.dp))
                 NavItem(
                     label = "待办",
-                    selected = selectedIndex == 1,
+                    selected = selectedIndex == 2,
                     onClick = onSelectTodo,
                     modifier = Modifier.weight(1f),
                     badge = todoBadge,
                     icon = { color -> ClipboardIcon(color, Modifier.size(24.dp)) }
+                )
+                NavItem(
+                    label = "设置",
+                    selected = selectedIndex == 3,
+                    onClick = onSettings,
+                    modifier = Modifier.weight(1f),
+                    icon = { color -> SettingsIcon(color, Modifier.size(24.dp)) }
                 )
             }
         }
@@ -97,6 +126,11 @@ private fun NavItem(
     icon: @Composable (Color) -> Unit
 ) {
     val color = if (selected) NavBlue else NavGray
+    val indicatorWidth by animateDpAsState(
+        targetValue = if (selected) 36.dp else 0.dp,
+        animationSpec = tween(durationMillis = 240),
+        label = "navIndicator"
+    )
     Column(
         modifier = modifier
             .fillMaxHeight()
@@ -144,7 +178,7 @@ private fun NavItem(
         Spacer(Modifier.height(1.dp))
         Box(
             modifier = Modifier
-                .width(18.dp)
+                .width(indicatorWidth)
                 .height(3.dp)
                 .clip(RoundedCornerShape(2.dp))
                 .background(if (selected) NavBlue else Color.Transparent)
@@ -237,5 +271,100 @@ private fun MapIcon(color: Color, modifier: Modifier = Modifier) {
             strokeWidth = 1.6.dp.toPx()
         )
         drawCircle(color, radius = w * 0.055f, center = Offset(w * 0.5f, h * 0.5f))
+    }
+}
+
+@Composable
+private fun RunningIcon(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = 2.1.dp.toPx()
+        drawCircle(color, radius = w * 0.085f, center = Offset(w * 0.64f, h * 0.17f))
+        // torso
+        drawLine(
+            color,
+            Offset(w * 0.54f, h * 0.30f),
+            Offset(w * 0.38f, h * 0.56f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+        // arms
+        drawLine(
+            color,
+            Offset(w * 0.50f, h * 0.36f),
+            Offset(w * 0.72f, h * 0.44f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color,
+            Offset(w * 0.48f, h * 0.38f),
+            Offset(w * 0.27f, h * 0.48f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+        // legs
+        drawLine(
+            color,
+            Offset(w * 0.38f, h * 0.56f),
+            Offset(w * 0.61f, h * 0.65f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color,
+            Offset(w * 0.61f, h * 0.65f),
+            Offset(w * 0.46f, h * 0.91f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color,
+            Offset(w * 0.61f, h * 0.65f),
+            Offset(w * 0.81f, h * 0.80f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+        // speed lines
+        drawLine(
+            color.copy(alpha = 0.55f),
+            Offset(w * 0.08f, h * 0.43f),
+            Offset(w * 0.23f, h * 0.43f),
+            strokeWidth = 1.4.dp.toPx(),
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color.copy(alpha = 0.55f),
+            Offset(w * 0.05f, h * 0.59f),
+            Offset(w * 0.18f, h * 0.59f),
+            strokeWidth = 1.4.dp.toPx(),
+            cap = StrokeCap.Round
+        )
+    }
+}
+
+@Composable
+private fun SettingsIcon(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val center = Offset(w / 2f, h / 2f)
+        val outer = w * 0.34f
+        val inner = w * 0.12f
+        drawCircle(color, radius = outer, center = center, style = Stroke(width = 2.dp.toPx()))
+        drawCircle(color, radius = inner, center = center, style = Stroke(width = 2.dp.toPx()))
+        for (i in 0 until 8) {
+            val angle = Math.toRadians(i * 45.0)
+            val start = Offset(
+                center.x + kotlin.math.cos(angle).toFloat() * outer,
+                center.y + kotlin.math.sin(angle).toFloat() * outer
+            )
+            val end = Offset(
+                center.x + kotlin.math.cos(angle).toFloat() * (outer + w * 0.08f),
+                center.y + kotlin.math.sin(angle).toFloat() * (outer + w * 0.08f)
+            )
+            drawLine(color, start, end, strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
+        }
     }
 }

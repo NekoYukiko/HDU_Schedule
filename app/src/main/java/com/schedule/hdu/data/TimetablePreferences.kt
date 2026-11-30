@@ -50,6 +50,12 @@ class TimetablePreferences(context: Context) {
         prefs.edit().putString(KEY_CAMPUS, campus.name).apply()
     }
 
+    fun isHomeworkSyncEnabled(): Boolean = prefs.getBoolean(KEY_HOMEWORK_SYNC, true)
+
+    fun saveHomeworkSyncEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_HOMEWORK_SYNC, enabled).apply()
+    }
+
     /** 清除校区和作息设置，下次读取回到默认值：下沙 + 默认 13 节。 */
     fun clear() {
         prefs.edit().clear().apply()
@@ -58,6 +64,7 @@ class TimetablePreferences(context: Context) {
     private companion object {
         const val KEY_PERIODS = "periods"
         const val KEY_CAMPUS = "campus"
+        const val KEY_HOMEWORK_SYNC = "homework_sync_enabled"
         val TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
     }
 }

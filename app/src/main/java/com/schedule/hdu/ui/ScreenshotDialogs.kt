@@ -121,7 +121,7 @@ fun ScreenshotPreviewDialog(
     var location by remember { mutableStateOf(parsed?.location?.value.orEmpty()) }
     var repeat by remember { mutableStateOf(parsed?.repeat?.value ?: RepeatKind.NONE) }
     var note by remember { mutableStateOf("") }
-    var reminderEnabled by remember { mutableStateOf(true) }
+    var reminderEnabled by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
     val titleAlternatives = parsed?.title?.alternatives.orEmpty()

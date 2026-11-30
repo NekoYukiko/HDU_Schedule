@@ -104,8 +104,21 @@ class TimetableStore(context: Context, private val preferences: TimetablePrefere
         return updated
     }
 
-    fun deleteCourse(current: Snapshot, courseId: Long): Snapshot {
+    fun updateCourseReminders(current: Snapshot, enabledCourseIds: Set<Long>): Snapshot {
         val updated = current.copy(
+            courses = current.courses.map { item ->
+                item.copy(
+                    course = item.course.copy(
+                        reminderEnabled = item.course.id in enabledCourseIds
+                    )
+                )
+            }
+        )
+        save(updated)
+        return updated
+    }
+
+    fun deleteCourse(current: Snapshot, courseId: Long): Snapshot {        val updated = current.copy(
             courses = current.courses.filterNot { it.course.id == courseId }
         )
         save(updated)

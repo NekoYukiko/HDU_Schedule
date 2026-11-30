@@ -279,11 +279,17 @@ class TodayTimetableWidgetProvider : AppWidgetProvider() {
             periods: List<Period>
         ): WidgetCourse? {
             val periodStart = periods.firstOrNull { it.index == session.startPeriod }?.start
+            val periodEnd = periods.firstOrNull { it.index == session.endPeriod }?.end
             val start = session.startTime ?: periodStart
+            val end = session.endTime ?: periodEnd
             val timeText = if (start != null) {
-                start.format(timeFormatter)
+                if (end != null) {
+                    "${start.format(timeFormatter)}–${end.format(timeFormatter)}"
+                } else {
+                    start.format(timeFormatter)
+                }
             } else {
-                "第${session.startPeriod}节"
+                "第${session.startPeriod}–${session.endPeriod}节"
             }
             return WidgetCourse(
                 start = start,
