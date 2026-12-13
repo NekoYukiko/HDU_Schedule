@@ -1,6 +1,8 @@
 package com.schedule.hdu.ui
 
 import android.app.DatePickerDialog
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -18,6 +20,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -79,6 +83,17 @@ fun TodoScreen(
     var showQuadrantPicker by remember { mutableStateOf(false) }
     var selectedImportance by remember { mutableStateOf<TodoImportance?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
+    var showAddMenu by remember { mutableStateOf(false) }
+    var showTextImport by remember { mutableStateOf(false) }
+    var todoScreenshot by remember { mutableStateOf<Bitmap?>(null) }
+    val context = LocalContext.current
+    val screenshotPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+            }.getOrNull()?.let { todoScreenshot = it }
+        }
+    }
     var detailTodo by remember { mutableStateOf<TodoItem?>(null) }
     var editTodo by remember { mutableStateOf<TodoItem?>(null) }
     val syncActive by XuexitongSyncProgress.active.collectAsState()
@@ -106,7 +121,53 @@ fun TodoScreen(
             onSelect = { importance ->
                 selectedImportance = importance
                 showQuadrantPicker = false
-                showAddDialog = true
+                showAddMenu = true
+            }
+        )
+    }
+
+    if (showAddMenu) {
+        TodoAddMethodDialog(
+            importance = selectedImportance ?: TodoImportance.GREEN,
+            onDismiss = {
+                showAddMenu = false
+                selectedImportance = null
+            },
+            onManual = { showAddMenu = false; showAddDialog = true },
+            onText = { showAddMenu = false; showTextImport = true },
+            onScreenshot = { showAddMenu = false; screenshotPicker.launch("image/*") }
+        )
+    }
+
+    if (showTextImport) {
+        TodoTextImportDialog(
+            today = today,
+            defaultImportance = selectedImportance ?: TodoImportance.GREEN,
+            onDismiss = {
+                showTextImport = false
+                selectedImportance = null
+            },
+            onSave = { drafts ->
+                onAddTodos(drafts)
+                showTextImport = false
+                selectedImportance = null
+            }
+        )
+    }
+
+    todoScreenshot?.let { bitmap ->
+        TodoScreenshotImportDialog(
+            bitmap = bitmap,
+            today = today,
+            defaultImportance = selectedImportance ?: TodoImportance.GREEN,
+            onDismiss = {
+                todoScreenshot = null
+                selectedImportance = null
+            },
+            onSave = { drafts ->
+                onAddTodos(drafts)
+                todoScreenshot = null
+                selectedImportance = null
             }
         )
     }
@@ -317,7 +378,7 @@ fun TodoScreen(
                             text = when {
                                 !homeworkSyncEnabled -> "已关闭同步"
                                 showSyncProgress -> "同步中…"
-                                homeworkLoggedIn -> "同步学习通"
+                                homeworkLoggedIn -> "同步"
                                 else -> "配置令牌"
                             },
                             fontSize = 11.sp
@@ -349,7 +410,7 @@ fun TodoScreen(
                     } else {
                         Spacer(Modifier.weight(1f))
                         Text(
-                            text = homeworkLastSync ?: "作业截止会自动进待办",
+                            text = homeworkLastSync?.let { "同步时间 $it" } ?: "同步时间",
                             fontSize = 9.sp,
                             color = TodoMuted,
                             maxLines = 1,
@@ -786,14 +847,9 @@ fun QuadrantPickerDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("选择待办象限") },
+        title = { Text("选择重要程度") },
         text = {
             Column {
-                Text(
-                    "重要 ↑　紧急 →",
-                    fontSize = 10.sp,
-                    color = TodoMuted
-                )
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     QuadrantCard(
@@ -910,7 +966,7 @@ fun AddTodoDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("编辑待办") },
+        title = { Text("添加待办") },
         text = {
             Column(
                 modifier = Modifier

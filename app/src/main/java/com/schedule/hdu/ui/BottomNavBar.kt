@@ -41,7 +41,8 @@ fun BottomNavBar(
     onSelectTodo: () -> Unit,
     onSunRun: () -> Unit,
     onSettings: () -> Unit,
-    onCenterClick: () -> Unit
+    onMapClick: () -> Unit,
+    onCheckInClick: () -> Unit
 ) {
     Box(
         modifier = Modifier
@@ -83,7 +84,7 @@ fun BottomNavBar(
                     modifier = Modifier.weight(1f),
                     icon = { color -> CalendarIcon(color, Modifier.size(24.dp)) }
                 )
-                Spacer(Modifier.width(78.dp))
+                Spacer(Modifier.width(100.dp))
                 NavItem(
                     label = "待办",
                     selected = selectedIndex == 2,
@@ -102,17 +103,78 @@ fun BottomNavBar(
             }
         }
 
-        Box(
+        Row(
             modifier = Modifier
                 .align(Alignment.Center)
-                .size(70.dp)
-                .clip(CircleShape)
-                .background(NavBlue)
-                .clickable(onClick = onCenterClick),
-            contentAlignment = Alignment.Center
+                .width(104.dp)
+                .height(58.dp)
+                .clip(RoundedCornerShape(29.dp))
+                .background(NavBlue),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            MapIcon(Color.White, Modifier.size(33.dp))
+            CenterNavAction(
+                onClick = onMapClick,
+                modifier = Modifier.weight(1f),
+                icon = { MapIcon(Color.White, Modifier.size(22.dp)) }
+            )
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .height(28.dp)
+                    .background(Color.White.copy(alpha = 0.3f))
+            )
+            CenterNavAction(
+                onClick = onCheckInClick,
+                modifier = Modifier.weight(1f),
+                icon = { CheckInIcon(Color.White, Modifier.size(22.dp)) }
+            )
         }
+    }
+}
+
+@Composable
+private fun CenterNavAction(
+    onClick: () -> Unit,
+    icon: @Composable () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxHeight()
+            .clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        icon()
+    }
+}
+
+@Composable
+private fun CheckInIcon(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = 2.dp.toPx()
+        drawCircle(
+            color = color,
+            radius = w * 0.44f,
+            center = Offset(w * 0.5f, h * 0.5f),
+            style = Stroke(width = stroke)
+        )
+        drawLine(
+            color,
+            Offset(w * 0.31f, h * 0.51f),
+            Offset(w * 0.44f, h * 0.65f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color,
+            Offset(w * 0.44f, h * 0.65f),
+            Offset(w * 0.70f, h * 0.33f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
     }
 }
 

@@ -56,6 +56,15 @@ class TimetablePreferences(context: Context) {
         prefs.edit().putBoolean(KEY_HOMEWORK_SYNC, enabled).apply()
     }
 
+    fun homeworkSyncTime(): LocalTime {
+        val raw = prefs.getString(KEY_HOMEWORK_SYNC_TIME, null) ?: return DEFAULT_SYNC_TIME
+        return runCatching { LocalTime.parse(raw, TIME_FORMAT) }.getOrDefault(DEFAULT_SYNC_TIME)
+    }
+
+    fun saveHomeworkSyncTime(time: LocalTime) {
+        prefs.edit().putString(KEY_HOMEWORK_SYNC_TIME, time.format(TIME_FORMAT)).apply()
+    }
+
     /** 清除校区和作息设置，下次读取回到默认值：下沙 + 默认 13 节。 */
     fun clear() {
         prefs.edit().clear().apply()
@@ -65,6 +74,8 @@ class TimetablePreferences(context: Context) {
         const val KEY_PERIODS = "periods"
         const val KEY_CAMPUS = "campus"
         const val KEY_HOMEWORK_SYNC = "homework_sync_enabled"
+        const val KEY_HOMEWORK_SYNC_TIME = "homework_sync_time"
+        val DEFAULT_SYNC_TIME: LocalTime = LocalTime.of(20, 0)
         val TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
     }
 }

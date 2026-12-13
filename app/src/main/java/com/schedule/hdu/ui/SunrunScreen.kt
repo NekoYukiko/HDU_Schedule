@@ -60,7 +60,8 @@ import java.time.temporal.ChronoUnit
 @Composable
 fun SunrunScreen(
     campus: Campus,
-    resetVersion: Int = 0
+    resetVersion: Int = 0,
+    refreshVersion: Int = 0
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -117,6 +118,12 @@ fun SunrunScreen(
     LaunchedEffect(resetVersion) {
         if (resetVersion > 0) {
             data = null
+            load()
+        }
+    }
+
+    LaunchedEffect(refreshVersion) {
+        if (refreshVersion > 0) {
             load()
         }
     }

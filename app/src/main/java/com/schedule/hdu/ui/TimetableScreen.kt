@@ -268,6 +268,7 @@ fun TimetableScreen() {
 
     var activePage by remember { mutableIntStateOf(1) }
     var sunrunResetVersion by remember { mutableIntStateOf(0) }
+    var sunrunRefreshVersion by remember { mutableIntStateOf(0) }
     var showHduHelpTokenDialog by remember { mutableStateOf(false) }
     var hduHelpConfigured by remember { mutableStateOf(HduHelpTokenStore.hasToken(context)) }
     var hduHelpTesting by remember { mutableStateOf(false) }
@@ -275,6 +276,7 @@ fun TimetableScreen() {
     var hduHelpSchedulePreview by remember { mutableStateOf<List<com.schedule.hdu.data.HduHelpCourseDraft>?>(null) }
     val settingsScope = rememberCoroutineScope()
     var showCampusMap by remember { mutableStateOf(false) }
+    var showCheckIn by remember { mutableStateOf(false) }
     var showImportOptions by remember { mutableStateOf(false) }
     var showAddCourseMenu by remember { mutableStateOf(false) }
     var showSecondClass by remember { mutableStateOf(false) }
@@ -339,6 +341,7 @@ fun TimetableScreen() {
     var showReminderSettings by remember { mutableStateOf(false) }
     var showCourseReminders by remember { mutableStateOf(false) }
     var homeworkSyncEnabled by remember { mutableStateOf(preferences.isHomeworkSyncEnabled()) }
+    var homeworkSyncTime by remember { mutableStateOf(preferences.homeworkSyncTime()) }
     LaunchedEffect(homeworkSyncEnabled) {
         HomeworkAutoSyncScheduler.schedule(context)
     }
@@ -972,7 +975,10 @@ fun TimetableScreen() {
                     .fillMaxWidth()
             ) {
                 if (activePage == 0) {
-                    SunrunScreen(campus = selectedCampus)
+                    SunrunScreen(
+                        campus = selectedCampus,
+                        refreshVersion = sunrunRefreshVersion
+                    )
                 } else if (activePage == 3) {
                     SettingsScreen(
                         selectedCampus = selectedCampus,
@@ -984,9 +990,15 @@ fun TimetableScreen() {
                         onReminderSettings = { showReminderSettings = true },
                         onCourseReminders = { showCourseReminders = true },
                         homeworkSyncEnabled = homeworkSyncEnabled,
+                        homeworkSyncTime = homeworkSyncTime,
                         onHomeworkSyncChange = { enabled ->
                             homeworkSyncEnabled = enabled
                             preferences.saveHomeworkSyncEnabled(enabled)
+                        },
+                        onHomeworkSyncTimeChange = { time ->
+                            homeworkSyncTime = time
+                            preferences.saveHomeworkSyncTime(time)
+                            HomeworkAutoSyncScheduler.schedule(context)
                         },
                         hduHelpConfigured = hduHelpConfigured,
                         hduHelpTesting = hduHelpTesting,
@@ -1049,7 +1061,8 @@ fun TimetableScreen() {
                 if (page == 0) {
                     SunrunScreen(
                         campus = selectedCampus,
-                        resetVersion = sunrunResetVersion
+                        resetVersion = sunrunResetVersion,
+                        refreshVersion = sunrunRefreshVersion
                     )
                 } else if (page == 3) {
     SettingsScreen(
@@ -1062,9 +1075,15 @@ fun TimetableScreen() {
                             onReminderSettings = { showReminderSettings = true },
                             onCourseReminders = { showCourseReminders = true },
                             homeworkSyncEnabled = homeworkSyncEnabled,
+                            homeworkSyncTime = homeworkSyncTime,
                             onHomeworkSyncChange = { enabled ->
                                 homeworkSyncEnabled = enabled
                                 preferences.saveHomeworkSyncEnabled(enabled)
+                            },
+                            onHomeworkSyncTimeChange = { time ->
+                                homeworkSyncTime = time
+                                preferences.saveHomeworkSyncTime(time)
+                                HomeworkAutoSyncScheduler.schedule(context)
                             },
                             hduHelpConfigured = hduHelpConfigured,
                             hduHelpTesting = hduHelpTesting,
@@ -1114,6 +1133,7 @@ fun TimetableScreen() {
                                     showSecondClass = false
                                     sunrunResetVersion++
                                     homeworkSyncEnabled = preferences.isHomeworkSyncEnabled()
+                                    homeworkSyncTime = preferences.homeworkSyncTime()
                                     HomeworkAutoSyncScheduler.schedule(context)
                                     importMessage = "已清除课表、待办和登录状态"
                                 }.onFailure { error ->
@@ -1349,10 +1369,31 @@ fun TimetableScreen() {
                                                     )
                                                 }
                                                 xuexitongSubmitted = tasks.count { it.submitted }
+                                                val existingIds = snapshot.todos
+                                                    .mapNotNull { it.externalId }
+                                                    .toSet()
+                                                val now = LocalDateTime.now()
+                                                val newTasks = tasks
+                                                    .filter {
+                                                        !it.submitted &&
+                                                            it.deadline.isAfter(now) &&
+                                                            it.externalId !in existingIds
+                                                    }
+                                                    .distinctBy { it.externalId }
                                                 if (tasks.isEmpty()) {
                                                     xuexitongNotice = "学习通没有返回带截止时间的作业"
+                                                    val stamp = LocalDateTime.now()
+                                                        .format(DateTimeFormatter.ofPattern("MM-dd HH:mm"))
+                                                    xuexitongLastSync = "$stamp · 没有变化"
+                                                    HomeworkSyncRecord.save(context, "没有变化")
+                                                } else if (newTasks.isEmpty()) {
+                                                    xuexitongNotice = "没有新的未完成作业需要添加"
+                                                    val stamp = LocalDateTime.now()
+                                                        .format(DateTimeFormatter.ofPattern("MM-dd HH:mm"))
+                                                    xuexitongLastSync = "$stamp · 没有变化"
+                                                    HomeworkSyncRecord.save(context, "没有变化")
                                                 } else {
-                                                    xuexitongSyncPreview = tasks
+                                                    xuexitongSyncPreview = newTasks
                                                     if (!payload.complete) {
                                                         xuexitongNotice = "学习通列表可能不完整，请核对预览"
                                                     }
@@ -1385,7 +1426,8 @@ fun TimetableScreen() {
                 },
                 onSunRun = { activePage = 1; scope.launch { pagerState.animateScrollToPage(0) } },
                 onSettings = { activePage = 1; scope.launch { pagerState.animateScrollToPage(3) } },
-                onCenterClick = { showCampusMap = true }
+                onMapClick = { showCampusMap = true },
+                onCheckInClick = { showCheckIn = true }
             )
         }
     }
@@ -1395,6 +1437,10 @@ fun TimetableScreen() {
             campus = selectedCampus,
             onDismiss = { showCampusMap = false }
         )
+    }
+
+    if (showCheckIn) {
+        CheckInDialog(onDismiss = { showCheckIn = false })
     }
 
     xuexitongSyncPreview?.let { preview ->
@@ -1419,7 +1465,7 @@ fun TimetableScreen() {
     xuexitongNotice?.let { notice ->
         AlertDialog(
             onDismissRequest = { xuexitongNotice = null },
-            title = { Text("学习通同步", fontSize = 14.sp) },
+            title = { Text("同步结果", fontSize = 14.sp) },
             text = { Text(notice, fontSize = 12.sp) },
             confirmButton = {
                 TextButton(onClick = { xuexitongNotice = null }) {

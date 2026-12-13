@@ -1,5 +1,6 @@
 package com.schedule.hdu.ui
 
+import android.app.TimePickerDialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -29,15 +30,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.schedule.hdu.model.Campus
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 
 private val SettingsText = Color(0xFF20242A)
 private val SettingsMuted = Color(0xFF6B7480)
 private val SettingsDivider = Color(0xFFE7EAF0)
+private val SyncTimeFormat = DateTimeFormatter.ofPattern("HH:mm")
 
 @Composable
 fun SettingsScreen(
@@ -47,7 +52,9 @@ fun SettingsScreen(
     onReminderSettings: () -> Unit,
     onCourseReminders: () -> Unit,
     homeworkSyncEnabled: Boolean,
+    homeworkSyncTime: LocalTime,
     onHomeworkSyncChange: (Boolean) -> Unit,
+    onHomeworkSyncTimeChange: (LocalTime) -> Unit,
     hduHelpConfigured: Boolean,
     hduHelpTesting: Boolean,
     hduHelpTestMessage: String?,
@@ -60,6 +67,7 @@ fun SettingsScreen(
     var showCampusMenu by remember { mutableStateOf(false) }
     var showHomeworkMenu by remember { mutableStateOf(false) }
     var showTokenMenu by remember { mutableStateOf(false) }
+    val context = LocalContext.current
 
     Column(
         modifier = Modifier
@@ -99,8 +107,8 @@ fun SettingsScreen(
                 onClick = onCourseReminders
             )
             SettingsMenuRow(
-                title = "同步学习通作业",
-                value = if (homeworkSyncEnabled) "每天 20:00" else "已关闭",
+                title = "同步时间",
+                value = if (homeworkSyncEnabled) "每天 ${homeworkSyncTime.format(SyncTimeFormat)}" else "已关闭",
                 onClick = { showHomeworkMenu = true }
             )
             SettingsMenuRow(
@@ -184,12 +192,28 @@ fun SettingsScreen(
     if (showHomeworkMenu) {
         AlertDialog(
             onDismissRequest = { showHomeworkMenu = false },
-            title = { Text("学习通作业同步") },
+            title = { Text("同步时间") },
             text = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("同步学习通作业", fontSize = 13.sp)
-                        Text("每天 20:00 自动同步一次", fontSize = 11.sp, color = SettingsMuted)
+                        Text("每天 ${homeworkSyncTime.format(SyncTimeFormat)} 同步", fontSize = 13.sp)
+                        Text("学习通作业和阳光长跑", fontSize = 11.sp, color = SettingsMuted)
+                        TextButton(
+                            onClick = {
+                                TimePickerDialog(
+                                    context,
+                                    { _, hour, minute ->
+                                        onHomeworkSyncTimeChange(LocalTime.of(hour, minute))
+                                    },
+                                    homeworkSyncTime.hour,
+                                    homeworkSyncTime.minute,
+                                    true
+                                ).show()
+                            },
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
+                        ) {
+                            Text("修改时间", fontSize = 11.sp)
+                        }
                     }
                     androidx.compose.material3.Switch(
                         checked = homeworkSyncEnabled,

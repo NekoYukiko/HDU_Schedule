@@ -6,7 +6,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.schedule.hdu.data.HduHelpSyncApi
+import com.schedule.hdu.data.HduHelpSunrunApi
 import com.schedule.hdu.data.HduHelpTokenStore
+import com.schedule.hdu.data.SunrunCache
 import com.schedule.hdu.data.xuexitong.HomeworkSyncRecord
 import com.schedule.hdu.data.TimetablePreferences
 import com.schedule.hdu.data.TimetableStore
@@ -38,7 +40,7 @@ object HomeworkAutoSyncScheduler {
             return
         }
         val now = LocalDateTime.now()
-        var next = LocalDate.now().atTime(20, 0)
+        var next = LocalDate.now().atTime(prefs.homeworkSyncTime())
         if (!next.isAfter(now)) next = next.plusDays(1)
         val trigger = next.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         runCatching {
@@ -57,26 +59,39 @@ class HomeworkAutoSyncReceiver : BroadcastReceiver() {
                 val prefs = TimetablePreferences(appContext)
                 if (!prefs.isHomeworkSyncEnabled()) return@launch
                 val token = HduHelpTokenStore.load(appContext) ?: return@launch
-                val payload = HduHelpSyncApi.fetchHomework(token)
-                val tasks = payload.items.mapNotNull { item ->
-                    val deadline = item.deadline ?: return@mapNotNull null
-                    HomeworkTask(
-                        externalId = if (item.id.isNotBlank()) {
-                            "hduhelp:${item.id}"
-                        } else {
-                            "hduhelp:${item.courseName}:${item.title}:$deadline"
-                        },
-                        courseName = item.courseName,
-                        title = item.title,
-                        deadline = deadline,
-                        submitted = item.submitted
-                    )
+                var learningCount = 0
+                runCatching {
+                    HduHelpSyncApi.fetchHomework(token)
+                }.onSuccess { payload ->
+                    val tasks = payload.items.mapNotNull { item ->
+                        val deadline = item.deadline ?: return@mapNotNull null
+                        HomeworkTask(
+                            externalId = if (item.id.isNotBlank()) {
+                                "hduhelp:${item.id}"
+                            } else {
+                                "hduhelp:${item.courseName}:${item.title}:$deadline"
+                            },
+                            courseName = item.courseName,
+                            title = item.title,
+                            deadline = deadline,
+                            submitted = item.submitted
+                        )
+                    }
+                    val store = TimetableStore(appContext, prefs)
+                    val snapshot = store.loadOrSeed()
+                    val merged = store.mergeHomework(snapshot, tasks).first
+                    HomeworkReminderScheduler.rescheduleAll(appContext, merged.todos)
+                    learningCount = tasks.size
                 }
-                val store = TimetableStore(appContext, prefs)
-                val snapshot = store.loadOrSeed()
-                val merged = store.mergeHomework(snapshot, tasks).first
-                HomeworkReminderScheduler.rescheduleAll(appContext, merged.todos)
-                HomeworkSyncRecord.save(appContext, "自动同步 ${tasks.size} 条学习通作业")
+                runCatching {
+                    HduHelpSunrunApi.fetch(token)
+                }.onSuccess { data ->
+                    SunrunCache.save(appContext, data)
+                }
+                HomeworkSyncRecord.save(
+                    appContext,
+                    "自动同步 $learningCount 条学习通作业并刷新阳光长跑"
+                )
             } catch (_: Exception) {
                 // 后台同步失败不打扰用户；下次打开 App 或次日再试。
             } finally {

@@ -58,7 +58,7 @@ fun HomeworkSyncDialog(
             Spacer(Modifier.height(4.dp))
             Text(
                 buildString {
-                    append("未提交 ${tasks.size} 项")
+                    append("待添加 ${tasks.size} 项")
                     if (submittedCount > 0) append("，已提交 $submittedCount 项不加入待办")
                 },
                 fontSize = 10.sp,
