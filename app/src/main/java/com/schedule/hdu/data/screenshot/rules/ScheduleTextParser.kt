@@ -62,7 +62,7 @@ class ScheduleTextParser {
         """(?i)\b(?:https?://|www\.)\S+|\b[a-z0-9-]+\.(?:com|cn|net|org|edu|top|xyz|io)(?:/\S*)?"""
     )
     private val datePattern = Regex(
-        """(?<full>(?:\d{4}年)?\d{1,2}月\d{1,2}日)|(?<iso>\d{4}-\d{1,2}-\d{1,2})|(?<rel>今天|明天|后天)|(?<week>(?:本|这|下)?周)(?<wd>[一二三四五六日天])"""
+        """(?<full>(?:\d{4}年)?\d{1,2}月\d{1,2}日)|(?<iso>\d{4}-\d{1,2}-\d{1,2})|(?<short>\d{1,2}[.．]\d{1,2})|(?<rel>今天|明天|后天)|(?<week>(?:本|这|下)?周)(?<wd>[一二三四五六日天])"""
     )
     private val timePattern = Regex(
         """(?<prefix>凌晨|早上|上午|中午|下午|傍晚|晚上|夜里)?\s*(?<hour>\d{1,2}|[零〇一二两三四五六七八九十]{1,3})\s*(?:(?<colon>[:：])(?<minute>\d{2})|点\s*(?:(?<minute2>\d{1,2})\s*分?|(?<half>半))?)"""
@@ -231,6 +231,7 @@ class ScheduleTextParser {
                 val raw = match.value
                 val full = match.groups["full"]?.value
                 val iso = match.groups["iso"]?.value
+                val short = match.groups["short"]?.value
                 val rel = match.groups["rel"]?.value
                 val week = match.groups["week"]?.value
                 val weekday = match.groups["wd"]?.value
@@ -276,6 +277,20 @@ class ScheduleTextParser {
                                 date, emptyList(), raw,
                                 if (date == null) FieldStatus.AMBIGUOUS else FieldStatus.HIGH_CONFIDENCE,
                                 if (date == null) "日期不合法" else "明确写了年月日",
+                                line.text, line.confidence
+                            )
+                        )
+                    }
+                    short != null -> {
+                        val parts = short.replace('．', '.').split(".").mapNotNull { it.toIntOrNull() }
+                        val date = runCatching {
+                            LocalDate.of(referenceDate.year, parts[0], parts[1])
+                        }.getOrNull()
+                        candidates.add(
+                            DateCandidate(
+                                date, emptyList(), raw,
+                                if (date == null) FieldStatus.AMBIGUOUS else FieldStatus.NEEDS_CONFIRMATION,
+                                if (date == null) "日期不合法" else "短日期，按参考日期所在年份 ${referenceDate.year} 推算",
                                 line.text, line.confidence
                             )
                         )
@@ -356,22 +371,22 @@ class ScheduleTextParser {
         val deduped = candidates.distinctBy { "${it.value}-${it.alternatives}-${it.raw}" }
         if (deduped.isEmpty()) {
             return FieldResult(
-                value = null,
+                value = referenceDate,
                 rawText = "",
                 status = FieldStatus.NEEDS_CONFIRMATION,
-                reason = "未识别到日期，请手动选择"
+                reason = "未识别到日期，暂按参考日期 $referenceDate，请确认"
             )
         }
         // 明确写了具体日期时，忽略同一段文字里仅用于说明星期的“周五/周三”候选。
         val explicit = deduped.filter {
-            it.value != null && (it.raw.contains("月") || it.raw.contains("-"))
+            it.value != null && (it.raw.contains("月") || it.raw.contains("-") || it.raw.contains("."))
         }
         // 优先使用“活动时间/日期”标签附近的日期，忽略海报、说明文字里的其他日期。
         val labeled = deduped.filter { activityDateLabel.containsMatchIn(it.sourceLine) }
         val effective = when {
             labeled.isNotEmpty() -> {
                 val explicitLabeled = labeled.filter {
-                    it.raw.contains("月") || it.raw.contains("-")
+                    it.raw.contains("月") || it.raw.contains("-") || it.raw.contains(".")
                 }
                 if (explicitLabeled.isNotEmpty()) explicitLabeled else labeled
             }
@@ -790,6 +805,17 @@ class ScheduleTextParser {
     // ---------------- title / location / repeat ----------------
 
     private fun extractTitle(lines: List<OcrLine>): FieldResult<String> {
+        val announcementTitle = extractAnnouncementTitle(lines)
+        if (announcementTitle != null) {
+            val corrected = correctTitleText(announcementTitle)
+            return FieldResult(
+                corrected.first,
+                announcementTitle,
+                FieldStatus.NEEDS_CONFIRMATION,
+                "从通知正文提取活动名称，请确认"
+            )
+        }
+
         val labeled = mutableListOf<Pair<String, OcrLine>>()
         lines.forEachIndexed { index, line ->
             val match = titleLabel.find(line.text) ?: return@forEachIndexed
@@ -1015,8 +1041,35 @@ class ScheduleTextParser {
         )
     }
 
-    private fun extractLocation(lines: List<OcrLine>): FieldResult<String> {
-        val candidates = mutableListOf<Pair<String, OcrLine>>()
+    private fun extractAnnouncementTitle(lines: List<OcrLine>): String? {
+        val text = lines.joinToString("\n") { it.text.trim() }
+        val candidates = listOf(
+            Regex("""([^，。；\n]{2,50}?)\s*将于"""),
+            Regex("""(?:举行|举办|开展|召开|进行|开)\s*([^，。；\n]{2,50})"""),
+            Regex("""(?:在|于)[^，。；\n]{0,30}?的\s*([^，。；\n]{2,50})""")
+        )
+        for (pattern in candidates) {
+            val raw = pattern.find(text)?.groupValues?.getOrNull(1) ?: continue
+            val cleaned = cleanAnnouncementTitle(raw)
+            if (cleaned.length in 2..50) return cleaned
+        }
+        return null
+    }
+
+    private fun cleanAnnouncementTitle(raw: String): String {
+        var text = raw
+            .replace("@全体成员", "")
+            .replace("@所有人", "")
+            .replace(Regex("""^(?:各位同学|同学们|大家|请注意|通知)[，,：:\s]*"""), "")
+            .replace(Regex("""(?:将于|将)$"""), "")
+            .replace(Regex("""^(?:在|于)[^，。；]{0,20}?的"""), "")
+            .replace(Regex("""^(?:开|进行|举行|举办|召开)"""), "")
+            .replace(Regex("""[，,。；;：:\s]+$"""), "")
+            .trim()
+        return text
+    }
+
+    private fun extractLocation(lines: List<OcrLine>): FieldResult<String> {        val candidates = mutableListOf<Pair<String, OcrLine>>()
         lines.forEachIndexed { index, line ->
             locationLabel.findAll(line.text).forEach { match ->
                 var value = match.groupValues.getOrNull(1).orEmpty().trim()
