@@ -8,6 +8,8 @@ import com.schedule.hdu.data.xuexitong.HomeworkSyncRecord
 import com.schedule.hdu.data.xuexitong.XuexitongAuth
 import com.schedule.hdu.reminder.HomeworkReminderScheduler
 import com.schedule.hdu.reminder.ReminderScheduler
+import org.mozilla.geckoview.GeckoRuntime
+import org.mozilla.geckoview.StorageController
 
 /**
  * 现场清除用户数据：
@@ -41,6 +43,15 @@ object UserDataCleaner {
             val cookies = CookieManager.getInstance()
             cookies.removeAllCookies(null)
             cookies.flush()
+        }
+        runCatching {
+            GeckoRuntime.getDefault(context).storageController.clearData(
+                StorageController.ClearFlags.COOKIES or
+                    StorageController.ClearFlags.DOM_STORAGES or
+                    StorageController.ClearFlags.AUTH_SESSIONS or
+                    StorageController.ClearFlags.NETWORK_CACHE or
+                    StorageController.ClearFlags.IMAGE_CACHE
+            )
         }
 
         return store.clearAll()

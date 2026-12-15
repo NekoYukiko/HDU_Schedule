@@ -16,3 +16,4 @@ test-log.txt
 *.keystore
 *.apk
 *.aab
+keystore.properties

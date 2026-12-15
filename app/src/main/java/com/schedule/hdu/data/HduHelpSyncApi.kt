@@ -35,6 +35,7 @@ data class HduHelpSchedulePayload(
     val sectionTimes: Map<Int, Pair<String, String>>,
     val schoolYear: String?,
     val semester: Int?,
+    val currentWeek: Int?,
     val complete: Boolean
 )
 
@@ -73,6 +74,7 @@ object HduHelpSyncApi {
         var sectionTimes = parseSectionTimes(first.body)
         var schoolYear: String? = null
         var semester: Int? = null
+        var currentWeek: Int? = null
         var complete = true
         var page = first
         var offset = 0
@@ -83,6 +85,9 @@ object HduHelpSyncApi {
                 val obj = array.optJSONObject(i) ?: continue
                 schoolYear = schoolYear ?: obj.optString("schoolYear").ifBlank { null }
                 if (semester == null && obj.has("semester")) semester = obj.optInt("semester")
+                if (currentWeek == null && obj.optInt("week", 0) in 1..30) {
+                    currentWeek = obj.optInt("week")
+                }
                 items.add(parseScheduleItem(obj))
             }
             if (sectionTimes.isEmpty()) sectionTimes = parseSectionTimes(page.body)
@@ -105,6 +110,7 @@ object HduHelpSyncApi {
             sectionTimes = sectionTimes,
             schoolYear = schoolYear,
             semester = semester,
+            currentWeek = currentWeek,
             complete = complete
         )
     }

@@ -128,7 +128,7 @@ object SampleTimetable {
      * 学生可在“设置 -> 编辑作息时间”里改成自己学校的节次时间。
      */
     val periods: List<Period> = listOf(
-        Period(1, LocalTime.of(8, 0), LocalTime.of(8, 45)),
+        Period(1, LocalTime.of(8, 5), LocalTime.of(8, 50)),
         Period(2, LocalTime.of(8, 55), LocalTime.of(9, 40)),
         Period(3, LocalTime.of(10, 0), LocalTime.of(10, 45)),
         Period(4, LocalTime.of(10, 50), LocalTime.of(11, 35)),
@@ -136,11 +136,11 @@ object SampleTimetable {
         Period(6, LocalTime.of(13, 30), LocalTime.of(14, 15)),
         Period(7, LocalTime.of(14, 20), LocalTime.of(15, 5)),
         Period(8, LocalTime.of(15, 15), LocalTime.of(16, 0)),
-        Period(9, LocalTime.of(16, 10), LocalTime.of(16, 55)),
-        Period(10, LocalTime.of(17, 0), LocalTime.of(17, 45)),
-        Period(11, LocalTime.of(18, 30), LocalTime.of(19, 15)),
-        Period(12, LocalTime.of(19, 20), LocalTime.of(20, 5)),
-        Period(13, LocalTime.of(20, 10), LocalTime.of(21, 10))
+        Period(9, LocalTime.of(16, 5), LocalTime.of(16, 50)),
+        Period(10, LocalTime.of(18, 30), LocalTime.of(19, 15)),
+        Period(11, LocalTime.of(19, 20), LocalTime.of(20, 5)),
+        Period(12, LocalTime.of(20, 10), LocalTime.of(20, 55)),
+        Period(13, LocalTime.of(21, 0), LocalTime.of(21, 45))
     )
 
     private val palette = listOf(

@@ -274,6 +274,7 @@ fun TimetableScreen() {
     var hduHelpTesting by remember { mutableStateOf(false) }
     var hduHelpTestMessage by remember { mutableStateOf<String?>(null) }
     var hduHelpSchedulePreview by remember { mutableStateOf<List<com.schedule.hdu.data.HduHelpCourseDraft>?>(null) }
+    var hduHelpCurrentWeek by remember { mutableStateOf<Int?>(null) }
     val settingsScope = rememberCoroutineScope()
     var showCampusMap by remember { mutableStateOf(false) }
     var showCheckIn by remember { mutableStateOf(false) }
@@ -1644,11 +1645,12 @@ fun TimetableScreen() {
                         settingsScope.launch {
                             runCatching {
                                 val payload = HduHelpSyncApi.fetchSchedule(token)
-                                HduHelpMapper.map(payload)
-                            }.onSuccess { drafts ->
+                                payload to HduHelpMapper.map(payload)
+                            }.onSuccess { (payload, drafts) ->
                                 if (drafts.isEmpty()) {
                                     importMessage = "杭电助手返回的课表为空"
                                 } else {
+                                    hduHelpCurrentWeek = payload.currentWeek
                                     hduHelpSchedulePreview = drafts
                                     importMessage = null
                                 }
@@ -1711,20 +1713,50 @@ fun TimetableScreen() {
             },
             confirmButton = {
                 TextButton(onClick = {
-                    val updated = store.replaceHduHelpCourses(
+                    var updated = store.replaceHduHelpCourses(
                         snapshot,
                         snapshot.term.id,
                         drafts
                     )
+                    val currentWeek = hduHelpCurrentWeek
+                    if (currentWeek != null && currentWeek in 1..30) {
+                        val monday = today.with(
+                            java.time.temporal.TemporalAdjusters.previousOrSame(
+                                java.time.DayOfWeek.MONDAY
+                            )
+                        )
+                        val firstMonday = monday.minusWeeks((currentWeek - 1).toLong())
+                        val maxRemoteWeek = drafts
+                            .flatMap { it.sessions }
+                            .flatMap { it.weeks ?: emptySet() }
+                            .maxOrNull() ?: 0
+                        updated = store.updateTerm(
+                            updated,
+                            updated.term.copy(
+                                firstMonday = firstMonday,
+                                totalWeeks = maxOf(updated.term.totalWeeks, maxRemoteWeek, 20),
+                                isSample = false
+                            )
+                        )
+                    }
                     snapshot = updated
+                    selectedWeek = updated.term.weekOf(today)
                     hduHelpSchedulePreview = null
-                    importMessage = "已导入杭电助手课表：${drafts.size} 门"
+                    hduHelpCurrentWeek = null
+                    importMessage = if (currentWeek == null) {
+                        "已导入杭电助手课表：${drafts.size} 门；未能读取当前周，请在学期管理里确认首周"
+                    } else {
+                        "已导入杭电助手课表：${drafts.size} 门"
+                    }
                 }) {
                     Text("导入")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { hduHelpSchedulePreview = null }) {
+                TextButton(onClick = {
+                    hduHelpSchedulePreview = null
+                    hduHelpCurrentWeek = null
+                }) {
                     Text("取消")
                 }
             }
